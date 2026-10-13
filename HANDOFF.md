@@ -11,8 +11,9 @@ CoinLens is a phone app that photographs both sides of a coin, identifies it and
 - **It works end to end.** On October 6 the students demonstrated sign-up, sign-in, a real coin scan with a price, history, badges and the leaderboard, all on their own accounts.
 - **It runs in Expo Go only.** It has not been built for TestFlight or the App Store.
 - **It is not ready to publish.** Section 6 lists what is left.
-- **Code:** branch `main`. The server on Render runs commit `9b95f30`, the last commit that changed server code. A later student commit, `e1b9719`, changed 13 files of the phone app. These docs were added after it and do not describe it.
-- **Tests:** in an audit on October 5, 245 Python and 56 JavaScript tests passed on a trial merge that matches `9b95f30` except for a one-line camera fix. They have not been run since `e1b9719`, so run them before your next change. They use fake services, so they do not replace testing on a real phone.
+- **Its name inside the app is Obverse.** The repo is still called CoinLens. The students renamed the app in `app.json`, `package.json` and 13 messages and titles in the app code. Neither name can be used for a store release (section 6, "A new name").
+- **Code:** branch `main`. The last commit that changed the phone app is `e1b9719`, a student commit. The server on Render runs commit `9b95f30`, the last commit that changed server code. Later commits changed only the docs.
+- **Tests:** 245 Python and 56 JavaScript tests passed on `e1b9719` on October 12. They use fake services, so they do not replace testing on a real phone.
 
 ## 2. How it works
 
@@ -117,7 +118,7 @@ Good to know:
 ### Decide first
 
 - **Whether to publish at all.** The app is a finished class project as it stands.
-- **A new name.** "CoinLens" is already used by other coin identifier apps on the App Store, and a parent found that "Obverse" belongs to another coin collecting app in development. Pick a name, search the App Store for it, and only then buy a domain or choose the bundle ID.
+- **A new name.** "CoinLens" is already used by other coin identifier apps on the App Store, and a parent found that "Obverse" belongs to another coin collecting app in development. The app is currently called Obverse inside the app (section 1), so it needs a new name either way. Pick a name, search the App Store for it, and only then buy a domain or choose the bundle ID.
 - **An Apple Developer account.** It must belong to an adult and costs $99 a year. With an Individual account, that adult's legal name is shown as the seller.
 - **Numista's rules.** Their API page says apps must show Numista's catalog number (N#) on results and name Numista as the source. The free plan allows 2,000 requests a month. One scan uses six or seven, so that is about 300 scans a month for all users together. The paid plan has a 100 euro activation fee and a 100 euro monthly minimum. Read their terms, and ask them before adding ads or charging money.
 
@@ -140,6 +141,7 @@ Give these to your AI coding tool along with any task below.
 Set this Expo app up for an App Store build. Read app.json, package.json, src/api/client.js and src/api/supabase.js first.
 
 1. app.json: set ios.bundleIdentifier and android.package to <BUNDLE_ID> and the display name to <APP_NAME>. Add ios.buildNumber, an icon (assets/icon.png, 1024 by 1024), a splash, and ios.config.usesNonExemptEncryption set to false.
+   The app is called Obverse today. Replace every hard-coded app name with <APP_NAME>: app.json (name, slug and both permission messages), package.json (name), src/ErrorBoundary.js, src/api/client.js (six messages), src/badges/badges.js ("Join Obverse"), src/screens/auth/AuthScreen.js (title), src/screens/home/HomeScreen.js (header) and src/screens/scan/ScanScreen.js (three messages). Search for "Obverse" and "CoinLens" afterwards to catch any left over. The word "obverse" in server/ means the front of a coin, so leave it.
 2. The app never records audio. Configure the expo-camera and expo-image-picker plugins so no microphone permission is requested. Confirm with: npx expo config --type introspect
 3. Add eas.json with a production profile (autoIncrement on) and a simulator profile (ios.simulator true). The three EXPO_PUBLIC_* values must reach cloud builds, because .env.local is not uploaded. Put them in the build profile env or in EAS environment variables. They are public values.
 4. Today, if those values are missing, the app crashes on launch and the API address falls back to localhost. Add a small pure function that checks the config, never falls back to localhost outside development, and show a "Configuration missing" screen instead of crashing. Add tests for it.
@@ -201,11 +203,12 @@ Add a link to the privacy page on the Account screen. Add tests: both pages retu
 ```text
 Clean up leftovers that would confuse a user or an App Store reviewer. Check each one first, since some may already be gone.
 
-1. "Use as Guest": guests cannot scan, because every scan needs a signed-in user. Remove the guest button and the state that only supports it.
+1. "Use as Guest": decide first. A guest can open the camera and take both photos. Just before the coin is identified, the app shows "Sign In to See Results", because every scan needs a signed-in user. Either keep this guest camera preview with its sign-in prompt, or remove guest mode: the guest button, the isGuest prop on the scan screen, the guest prompt and the state that only supports them. Tell the AI tool which one you chose.
 2. The Admin screen still reads the old SheetDB sheet and phone storage, so it shows nothing real. Remove the screen, its button and its route.
 3. Server routes the app no longer calls: /api/numista-specs, /api/pcgs-value, /api/log-scan, /api/scans and /api/test-scan. Remove them and their client helpers, and replace their tests with checks that they return 404.
-4. Lines marked TEMP DIAGNOSTIC in the Badges and Leaderboard screens.
+4. The "Advertisement" banner at the bottom of the Home screen is a placeholder with no ad network behind it. Remove it before App Store submission, unless the family decides to show ads. Ask Numista before adding real ads (section 6, "Numista's rules").
 5. Stop tracking server/tests/__pycache__ with: git rm --cached -r server/tests/__pycache__
+6. aiLogic.js and __tests__/aiLogic.test.js: leftover helpers from when the app called OpenAI itself. Nothing in the app uses them. Remove both.
 
 Keep /api/health, /api/me, /api/identify-coin, /api/badges/me and /api/leaderboard. Leave /api/generate-ebay-listing as it is; it is switched off.
 
@@ -342,7 +345,7 @@ Useful pages:
 
 ## 8. Who built what
 
-- **The students:** the app's screens and navigation, camera and photo upload, sign-up and sign-in with Supabase, the database tables and privacy rules, the first Flask server and its deployment on Render, the history and stats screens, badges and leaderboard ideas, real recent scans on the home screen, and the scan animation.
+- **The students:** the app's screens and navigation, camera and photo upload, sign-up and sign-in with Supabase, the database tables and privacy rules, the first Flask server and its deployment on Render, the history and stats screens, badges and leaderboard ideas, real recent scans on the home screen, the scan animation, and in the last student commit (`e1b9719`) the error screen that replaces a crash, the guest sign-in prompt, pull to refresh on badges and the leaderboard, and the rename to Obverse.
 - **The instructor, with AI tools:** the server's scan pipeline (reading the coin with OpenAI, the evidence check, Numista matching and pricing, the daily limit, saving scans, badge rules, the leaderboard endpoint), most of the automated tests, and the health check details.
 - **Everyone:** used AI coding tools throughout.
 
@@ -359,7 +362,8 @@ A note for a future instructor: on September 22 the combined student and instruc
 | `docs/TEACHING_NOTES.md` | For an instructor, and a self-check for the students |
 | `supabase/migrations/` | Database setup files, run by hand in the order given in section 5 |
 | `supabase/verify.sql` | One query that checks the live database |
-| `CONTEXT_EXPORT.md`, `PROTOTYPE_PLAN.md` | History from September. Not current |
+| `README.md` | Short entry point: what the app is, how to run it and its tests |
+| `docs/history/` | Older notes from September (`CONTEXT_EXPORT.md`, `PROTOTYPE_PLAN.md`) and early prototypes from May. Not current |
 
 ## 10. Getting more help
 

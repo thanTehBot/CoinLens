@@ -1,3 +1,5 @@
+> History: a session log from September 2026, kept as a record. It is not current. Start with [HANDOFF.md](../../HANDOFF.md).
+
 # CoinLens — session context export (2026-09-12)
 
 Purpose: capture everything done in today's session — implementation,
@@ -743,14 +745,12 @@ instead of the scan failing outright.
 ## 15. Follow-up change: resize images before identification + log OpenAI token usage
 
 **Trigger**: the user hit `Rate Limit Hit` ("AI provider rate or quota limit
-reached") twice, many minutes apart — not a burst pattern, which pointed
-away from a per-minute request-count limit. They shared their OpenAI
-usage-tier page: on the free/lowest tier, the models available are capped
-at **10,000 TPM / 3 RPM** (one row, "gpt-5.6-luna", got 60,000 TPM / 10
-RPM), and their usage dashboard showed **104,337 input tokens across just
-6 requests** (~17.4K tokens/request average) — nowhere near the 50
-requests/day cap, but plausibly already over a 10K-tokens-*per-minute* cap
-on a single request, independent of timing between requests.
+reached") twice, many minutes apart. That is not a burst pattern, which pointed
+away from a per-minute request-count limit. The OpenAI account had a low rate
+limit, and its usage page showed roughly 17K input tokens per request. That is
+plausibly over the account's per-minute token limit on a single request,
+independent of timing between requests. (Account details removed from this
+history copy.)
 
 **Diagnosis**: `identify_coin_with_ai` (`server/app.py`) sends one Responses
 API call per scan with one or two full-resolution photos as
@@ -758,9 +758,9 @@ API call per scan with one or two full-resolution photos as
 into fixed-size chunks, so an uncompressed/undownscaled phone photo (often
 3000-4000px on the long edge) can cost far more tokens than a resized one
 without a proportional accuracy benefit — plausibly enough, on its own, to
-exceed a low-tier account's per-minute token budget regardless of how far
+exceed the account's per-minute token budget regardless of how far
 apart requests are spaced. This was reasoned from the account's own
-dashboard numbers, not confirmed with an exact per-request token count
+usage figures, not confirmed with an exact per-request token count
 (OpenAI's Responses API does return a `usage` object we weren't logging —
 see the second half of the fix below, added specifically to close that gap
 for next time).
@@ -830,7 +830,7 @@ native Expo module and can't load under plain `node --test`).
 - Not verified against a real device/OpenAI call in this session (no
   camera or `OPENAI_API_KEY` available here) — the next real scan's Render
   logs should show a much lower `input_tokens` number, and ideally no more
-  `Rate Limit Hit` errors on this tier.
+  `Rate Limit Hit` errors.
 - 1280px and `compress: 0.9` are reasoned defaults, not tuned against a
   real photo → real OpenAI token count. If a rate limit still occurs after
   this, the new usage logging will show whether it's still image-token-
@@ -865,9 +865,8 @@ would likely hit this), not a code bug in the error handling itself.
 **Fix** (`server/app.py`, `identify_coin_with_ai`, **not yet committed**):
 - `max_output_tokens` 1000 → 2000 — doubles the budget so there's room for
   hidden reasoning *and* the final structured JSON. Chosen to stay
-  comfortably under the account's TPM ceiling even combined with the
-  §15-resized ~4-5K input tokens (4584 + 2000 = 6584, still well under the
-  10,000 TPM floor tier from §15's diagnosis) - deliberately not raised
+  comfortably under the account's per-minute token limit even combined with
+  the §15-resized ~4-5K input tokens - deliberately not raised
   further than needed, since more output-token headroom trades directly
   against the same rate-limit budget §15 just fixed.
 - Extended the `[identify] OpenAI usage` log line to also report
@@ -1196,7 +1195,7 @@ by which a secret or an image could reach this log line.
 no JS files touched).
 
 **Not yet done**: not verified against a real OpenAI 429 in this session
-(would need to actually trigger one against the live low-tier account
+(would need to actually trigger one against the live account
 again) - the next real rate-limit hit should now show a
 `[identify] OpenAI error response: http_status=429 headers={...}
 body=...` line in Render logs with the account's real rate-limit window
@@ -1986,7 +1985,7 @@ redesign, per explicit instruction.
 
 ## 29. Investigation: leaderboard badge mismatch + fix: `canonicalize_denomination` "penny" bug
 
-### 29a. Investigation (no code changed for this part): why lizard shows 5 badges as herself but 2 as viewed by bro
+### 29a. Investigation (no code changed for this part): why one user saw 5 badges on their own row but another user saw 2 for them
 
 **Exact cause** - `src/screens/leaderboard/LeaderboardScreen.js:94,99`:
 ```js
@@ -1994,9 +1993,9 @@ const myBadgeCount = BADGES.filter(b => b.check(userScans || [], user)).length;
 ...
 badges: row.isMe ? myBadgeCount : tierBadgeCount(row),
 ```
-The **viewer's own row** runs the real `BADGES[].check()` predicates (`src/badges/badges.js`) against their real scans (`fetchMyScans()`, RLS-safe) -> exact. **Every other row** uses `tierBadgeCount(row)` (`src/badges/badges.js`), a deliberate approximation from only `scan_count`/`total_value`/`member_since` (the only fields the `leaderboard()` RPC returns per `supabase/migrations/0001_...sql`) - the same fields used regardless of who's asking. So lizard-viewed-by-bro and lizard-viewed-by-herself differ *only* in which code path runs, not in any data corruption.
+The **viewer's own row** runs the real `BADGES[].check()` predicates (`src/badges/badges.js`) against their real scans (`fetchMyScans()`, RLS-safe) -> exact. **Every other row** uses `tierBadgeCount(row)` (`src/badges/badges.js`), a deliberate approximation from only `scan_count`/`total_value`/`member_since` (the only fields the `leaderboard()` RPC returns per `supabase/migrations/0001_...sql`) - the same fields used regardless of who's asking. So the user's own view and another user's view differ *only* in which code path runs, not in any data corruption.
 
-**Why the approximation lands on 2, not 5**: `tierBadgeCount` only sums Scanning/Net Worth/Member tier thresholds - it is structurally blind to the Seasonal, Variety, and Coin Types categories entirely (no aggregate field exists to reconstruct them). Lizard's real 5 almost certainly includes real Coin Types badges (`type_foreign`, `type_dollar` from the HK $2, possibly `type_penny` from the Canada 5c - see 29b) that no aggregate-only formula can ever see.
+**Why the approximation lands on 2, not 5**: `tierBadgeCount` only sums Scanning/Net Worth/Member tier thresholds - it is structurally blind to the Seasonal, Variety, and Coin Types categories entirely (no aggregate field exists to reconstruct them). That user's real 5 almost certainly includes real Coin Types badges (`type_foreign`, `type_dollar` from the HK $2, possibly `type_penny` from the Canada 5c - see 29b) that no aggregate-only formula can ever see.
 
 **Is the leaderboard badge count approximate today?** Yes, for every user except the viewer, by design (the function's own comment says so) - not a data bug.
 
@@ -2199,7 +2198,7 @@ reset.
 - `src/screens/leaderboard/LeaderboardScreen.js`: removed the `BADGES`/
   `tierBadgeCount` import and the `row.isMe ? myBadgeCount : tierBadgeCount(row)`
   branch entirely (this was the exact root cause §29a diagnosed for the
-  lizard-sees-5/bro-sees-2 mismatch) - every row, viewer's own included, now
+  5-versus-2 mismatch) - every row, viewer's own included, now
   just reads `row.badge_count` straight from the endpoint.
 - `src/badges/BadgesScreen.js`: now fetches `earned_badge_ids`/`badge_count`
   from `fetchMyBadges()` on mount instead of running

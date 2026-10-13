@@ -2,9 +2,9 @@
 
 Give this file to an AI coding tool before asking it to change CoinLens. People new to the code should read it too.
 
-It describes branch `main` at commit `9b95f30` (October 6, 2026). It was written from code audits made on September 28 and October 5 and the changes merged on October 6, not from a fresh read of every file. A later commit, `e1b9719`, changed 13 app files, including the scan, badges, leaderboard, home and auth screens, `Root.js`, `src/api/client.js`, `app.json` and a new `src/ErrorBoundary.js`. It is not described here. Server code has not changed since `9b95f30`. **If the code and this file disagree, the code is right.** Fix this file in the same change.
+It describes branch `main` as of commit `e1b9719` (October 6, 2026), the last commit that changed the app. Server code last changed in `9b95f30`, the commit before it. Later commits changed only the docs. This file was written from code audits made on September 28 and October 5, the changes merged on October 6, and a review of the `e1b9719` diff on October 12, not from a fresh read of every file. **If the code and this file disagree, the code is right.** Fix this file in the same change.
 
-`CONTEXT_EXPORT.md` and `PROTOTYPE_PLAN.md` in the repo are history from September. Parts of them describe designs that were later replaced. Do not treat them as current.
+`docs/history/` holds older notes from September and early prototypes. Parts of them describe designs that were later replaced. Do not treat them as current.
 
 ## What the app does
 
@@ -153,13 +153,16 @@ The Admin screen itself is a leftover: it reads an old spreadsheet service and d
 
 ## App notes
 
-- `App.js` re-exports `src/Root.js`. `Root.js` holds the session and switches screens with a simple state value. There is no navigation library.
+- The app is called Obverse in `app.json`, `package.json` and its on-screen text. The repo is still called CoinLens. Neither name is final (`HANDOFF.md` section 6).
+- `App.js` wraps `src/Root.js` in `src/ErrorBoundary.js`. If a screen throws while rendering, the app shows "Something Went Wrong" with a Try Again button instead of a blank screen. `Root.js` holds the session and switches screens with a simple state value. There is no navigation library. If the sign-out call to Supabase throws, the error is caught and the app still goes back to Home.
 - Screens: Auth, Home, Scan, Badges, Leaderboard, Account, Stats, Admin.
+- Guest mode: "Use as Guest" on the Auth screen opens the scan screen with `isGuest`. A guest can take both photos, or pick one to upload. Just before the identify call, the app shows "Sign In to See Results" instead of calling the server, so a guest never reaches the server. "Back to Home" from there returns to the sign-in screen.
 - `src/api/supabase.js` creates the Supabase client (session kept in AsyncStorage). `src/api/client.js` calls the server and attaches the token; it refuses to send a scan when there is no session. `src/api/scans.js` reads own scans and the leaderboard. `src/api/imagePrep.js` shrinks photos.
 - `src/screens/scan/ScanScreen.js` is the capture flow. Capture is manual, front then back. The camera uses `zoom={0.3}`; without it coins are too small in the frame to read. Photos are resized to 1280 px on the long edge before upload.
 - Each scan gets an id. A late result from an abandoned scan is ignored, and a double tap on the capture button is blocked. There is no request cancel, so an abandoned scan still finishes on the server and counts toward the limit.
 - Pure logic lives in plain modules with no React Native imports (`scanFlowLogic.js`, `scanErrorLogic.js` and similar) so `node --test` can load them. Put new testable logic there.
-- Home shows the user's last three real scans. Stats reads history from Supabase. The leaderboard refreshes every 15 seconds.
+- Home shows the user's last three real scans and, at the bottom, a placeholder "Advertisement" banner with no ad network behind it. Stats reads history from Supabase.
+- Badges and Leaderboard support pull to refresh. The leaderboard also refreshes every 15 seconds without showing the spinner. Both ignore a response that arrives after a newer request was started.
 - The server address comes from `EXPO_PUBLIC_API_BASE_URL`. If it is missing the app falls back to `http://localhost:5000`, which only works in a simulator.
 
 ## Server notes
@@ -183,7 +186,7 @@ SUPABASE_URL=https://test.supabase.co SUPABASE_ANON_KEY=test OPENAI_API_KEY= NUM
   python3 -m unittest discover -s server/tests
 ```
 
-An audit on October 5 ran 56 JavaScript and 245 Python tests, all passing, on a trial merge that matches `9b95f30` except for a one-line camera fix. They have not been run since `e1b9719`. The Python tests need the two dummy Supabase values or five test files fail to import.
+On October 12, 56 JavaScript and 245 Python tests passed on `e1b9719`. The Python tests need the two dummy Supabase values or five test files fail to import.
 
 Every outside service is faked in these tests. They do not cover React components, the live database rules, or a real phone. After any change to the scan flow, scan a real coin.
 
@@ -205,12 +208,13 @@ Each of these came from a real failure. Read the reason before changing any of t
 
 ## Not built yet
 
-As of `9b95f30`. `HANDOFF.md` section 6 has the tasks and prompts.
+As of `e1b9719`. `HANDOFF.md` section 6 has the tasks and prompts.
 
-- No App Store build setup: no `eas.json`, bundle id, icon or splash. The app has only run in Expo Go.
+- No App Store build setup: no `eas.json`, bundle id, icon or splash, and no final app name. The app has only run in Expo Go.
 - No account deletion, password reset or change of display name.
 - No privacy or support page.
-- "Use as Guest" opens the scan screen, but a scan needs sign-in.
+- Guest mode is a camera preview only. Whether to keep it is an open decision (`HANDOFF.md` task 4).
+- The Home screen has a placeholder ad banner and no ads.
 - Photo upload sends one picture, so most coins are rejected by the gate.
 - `remaining_today` is returned by the server but not shown.
 - The Numista catalog number is returned by the server but not shown or stored.
