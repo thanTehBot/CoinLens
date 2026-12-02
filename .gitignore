@@ -8,4 +8,5 @@ server/.env
 __pycache__/
 server/venv/
 server/.venv/
+.venv/
 .devenv

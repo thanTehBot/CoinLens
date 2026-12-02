@@ -1,3 +1,5 @@
+> History: a milestone status note from September 2026, kept as a record. It is not current. Start with [HANDOFF.md](../../HANDOFF.md).
+
 # CoinLens prototype - E2E status
 
 Architecture: Expo -> Supabase Auth JWT -> Flask (JWT verify, OpenAI + Numista +
