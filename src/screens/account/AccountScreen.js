@@ -1,16 +1,84 @@
-import { SafeAreaView, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Alert, Linking, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import Constants from "expo-constants";
+import { SafeAreaView } from "react-native-safe-area-context";
 import GoldCoin from "../../components/GoldCoin";
 import Header from "../../components/Header";
 import styles from "../../theme/styles";
 import { isAdminUser } from "../../../authLogic";
+import { fetchSubscriptionStatus, subscribeNow } from "../../api/client";
 
 const RECENT_SCANS_LIMIT = 5;
+const PRIVACY_POLICY_URL = Constants.expoConfig?.extra?.privacyPolicyUrl?.trim() || "";
 
-export default function AccountScreen({ navigate, user, userScans, onSignOut }) {
+function membershipLabel(subscription) {
+  if (!subscription) return "";
+  if (subscription.is_admin) return "Admin - unlimited scanning";
+  if (subscription.is_subscribed) {
+    const until = subscription.subscribed_until ? new Date(subscription.subscribed_until).toLocaleDateString() : null;
+    return until ? `Subscribed - renews ${until}` : "Subscribed";
+  }
+  if (subscription.in_trial) {
+    const days = subscription.trial_days_remaining;
+    return `Free trial - ${days} day${days === 1 ? "" : "s"} left`;
+  }
+  return "Trial ended";
+}
+
+export default function AccountScreen({ navigate, user, userScans, onSignOut, onDeleteAccount }) {
   const scans = userScans || [];
   const initials = user.name.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2);
   // userScans is oldest-first (for badge streak logic); show newest-first here.
   const recentScans = [...scans].reverse().slice(0, RECENT_SCANS_LIMIT);
+  const [subscription, setSubscription] = useState(null);
+  const [subscribing, setSubscribing] = useState(false);
+  const [subscribeError, setSubscribeError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
+  function confirmDeleteAccount() {
+    Alert.alert(
+      "Delete Account?",
+      "This permanently deletes your account and all of your saved scans. This cannot be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: handleDeleteAccount },
+      ],
+    );
+  }
+
+  async function handleDeleteAccount() {
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await onDeleteAccount();
+    } catch (e) {
+      setDeleteError(e.message || "Could not delete your account. Try again.");
+      setDeleting(false);
+    }
+  }
+
+  useEffect(() => {
+    let mounted = true;
+    fetchSubscriptionStatus()
+      .then(status => { if (mounted) setSubscription(status); })
+      .catch(() => {
+        // Non-fatal: the rest of the Account screen still works without it.
+      });
+    return () => { mounted = false; };
+  }, []);
+
+  async function handleSubscribe() {
+    setSubscribing(true);
+    setSubscribeError("");
+    try {
+      setSubscription(await subscribeNow());
+    } catch (e) {
+      setSubscribeError(e.message || "Could not complete the subscription. Try again.");
+    } finally {
+      setSubscribing(false);
+    }
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -25,6 +93,17 @@ export default function AccountScreen({ navigate, user, userScans, onSignOut }) 
           <View style={isAdminUser(user) ? styles.roleBadgeAdmin : styles.roleBadgeMember}>
             <Text style={styles.roleBadgeText}>{isAdminUser(user) ? "🛡 Admin" : "Member"}</Text>
           </View>
+          {subscription && !subscription.is_admin && subscription.paywall_enabled !== false ? (
+            <View style={styles.membershipRow}>
+              <Text style={styles.membershipText}>{membershipLabel(subscription)}</Text>
+              {!subscription.has_access ? (
+                <TouchableOpacity style={styles.membershipBtn} onPress={handleSubscribe} disabled={subscribing}>
+                  <Text style={styles.membershipBtnText}>{subscribing ? "Subscribing..." : "Subscribe for $5/mo"}</Text>
+                </TouchableOpacity>
+              ) : null}
+              {subscribeError ? <Text style={styles.authError}>{subscribeError}</Text> : null}
+            </View>
+          ) : null}
         </View>
 
         {(() => {
@@ -84,9 +163,20 @@ export default function AccountScreen({ navigate, user, userScans, onSignOut }) 
           </View>
         )}
 
-        <TouchableOpacity style={styles.signOutBtn} onPress={onSignOut}>
+        <TouchableOpacity style={styles.signOutBtn} onPress={onSignOut} disabled={deleting}>
           <Text style={styles.signOutText}>Sign Out</Text>
         </TouchableOpacity>
+
+        {PRIVACY_POLICY_URL ? (
+          <TouchableOpacity style={styles.accountLinkBtn} onPress={() => Linking.openURL(PRIVACY_POLICY_URL)}>
+            <Text style={styles.accountLinkText}>Privacy Policy</Text>
+          </TouchableOpacity>
+        ) : null}
+
+        <TouchableOpacity style={styles.accountLinkBtn} onPress={confirmDeleteAccount} disabled={deleting}>
+          <Text style={styles.deleteAccountText}>{deleting ? "Deleting Account..." : "Delete Account"}</Text>
+        </TouchableOpacity>
+        {deleteError ? <Text style={styles.authError}>{deleteError}</Text> : null}
       </ScrollView>
     </SafeAreaView>
   );

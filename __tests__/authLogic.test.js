@@ -60,3 +60,23 @@ test('friendlyAuthError falls back to the raw message', () => {
   assert.equal(friendlyAuthError({ message: 'Some other error' }), 'Some other error');
   assert.equal(friendlyAuthError({}), 'Something went wrong. Please try again.');
 });
+
+test('isValidEmail accepts well-formed addresses', () => {
+  const { isValidEmail } = require('../authLogic');
+  for (const email of ['name@example.com', ' Name.Last+tag@sub.example.co.uk ', 'a_b-c@my-domain.io']) {
+    assert.equal(isValidEmail(email), true, email);
+  }
+});
+
+test('isValidEmail rejects malformed addresses', () => {
+  const { isValidEmail } = require('../authLogic');
+  for (const email of ['', null, 'plainaddress', 'name@', '@example.com', 'name@example', 'name@example.c',
+    'na me@example.com', 'name@@example.com', 'name@exa_mple.com', 'name@-example.com', 'name@example..com',
+    '.name@example.com', 'name.@example.com', 'na..me@example.com', `${'a'.repeat(65)}@example.com`]) {
+    assert.equal(isValidEmail(email), false, String(email));
+  }
+});
+
+test('friendlyAuthError maps Supabase invalid-email errors', () => {
+  assert.equal(friendlyAuthError({ message: 'Email address "x@y" is invalid' }), 'Enter a valid email address.');
+});

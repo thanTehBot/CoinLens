@@ -12,6 +12,7 @@ SERVER_DIR = os.path.dirname(os.path.dirname(__file__))
 if SERVER_DIR not in sys.path:
     sys.path.insert(0, SERVER_DIR)
 
+os.environ.setdefault("REQUIRE_LOGIN_CODE", "false")
 import app as coinlens_app
 import auth as coinlens_auth
 import supabase_admin
@@ -60,7 +61,14 @@ def make_test_token(sub=TOKEN_USER_ID, aud="authenticated", issuer=TEST_ISSUER, 
 class ScanPersistenceTests(unittest.TestCase):
     def setUp(self):
         self.client = coinlens_app.app.test_client()
-        for name, value in [("check_and_reserve_quota", (None, 19)), ("update_api_usage", None)]:
+        for name, value in [
+            ("check_and_reserve_quota", (None, 19)),
+            ("update_api_usage", None),
+            # Trial/subscription gate: admin role always has access, so
+            # these tests (none of which are about the gate itself) don't
+            # need to fabricate a created_at/subscribed_until too.
+            ("fetch_profile_access_info", {"role": "admin"}),
+        ]:
             patcher = mock.patch.object(coinlens_app, name, return_value=value)
             patcher.start()
             self.addCleanup(patcher.stop)

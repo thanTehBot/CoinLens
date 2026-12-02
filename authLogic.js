@@ -32,7 +32,19 @@ function mergeProfileRole(user, profileRole) {
   return { ...user, role: normalizeRole(profileRole) === 'admin' ? 'admin' : 'member' };
 }
 
+// local@domain.tld: no spaces, one @, no empty or dot-edged labels, and a
+// 2+ letter TLD. Deliverability is still confirmed by Supabase's email check.
+const EMAIL_PATTERN = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/;
+
+function isValidEmail(email) {
+  const value = String(email || '').trim();
+  if (value.length > 254 || !EMAIL_PATTERN.test(value)) return false;
+  const local = value.slice(0, value.lastIndexOf('@'));
+  return local.length <= 64 && !local.startsWith('.') && !local.endsWith('.') && !local.includes('..');
+}
+
 const FRIENDLY_AUTH_ERRORS = [
+  [/email address .* is invalid|invalid email|unable to validate email/i, 'Enter a valid email address.'],
   [/already registered/i, 'An account with this email already exists.'],
   [/invalid login credentials/i, 'Incorrect email or password.'],
   [/password should be at least/i, 'Password must be at least 6 characters.'],
@@ -49,4 +61,5 @@ module.exports = {
   mapSupabaseUser,
   mergeProfileRole,
   friendlyAuthError,
+  isValidEmail,
 };

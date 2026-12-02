@@ -6,7 +6,11 @@ import { createClient } from "@supabase/supabase-js";
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || "";
 const SUPABASE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "";
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
+
+// createClient throws on an empty URL, which would crash the app at import
+// time; App.js shows a configuration error screen instead.
+export const supabase = createClient(SUPABASE_URL || "https://not-configured.invalid", SUPABASE_PUBLISHABLE_KEY || "not-configured", {
   auth: {
     storage: AsyncStorage,
     autoRefreshToken: true,

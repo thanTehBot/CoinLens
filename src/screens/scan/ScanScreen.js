@@ -4,13 +4,13 @@ import {
   Animated,
   Easing,
   Image,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
@@ -32,6 +32,7 @@ import {
   identifyCoin,
   toLegacyScanResult,
   generateEbayListing,
+  subscribeNow,
 } from "../../api/client";
 import { prepareImageForIdentification } from "../../api/imagePrep";
 
@@ -70,6 +71,8 @@ export default function ScanScreen({ navigate, user, onScanSaved, isGuest }) {
   const [listingLoading, setListingLoading] = useState(false);
   const [listingError, setListingError] = useState("");
   const [showDetails, setShowDetails] = useState(false);
+  const [subscribing, setSubscribing] = useState(false);
+  const [subscribeError, setSubscribeError] = useState("");
   const [cameraReady, setCameraReady] = useState(false);
   const [flashActive, setFlashActive] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
@@ -146,6 +149,22 @@ export default function ScanScreen({ navigate, user, onScanSaved, isGuest }) {
     setListingLoading(false);
     setSelectedUpload(null);
     setShowDetails(false);
+    setSubscribeError("");
+  }
+
+  async function handleSubscribe() {
+    setSubscribing(true);
+    setSubscribeError("");
+    try {
+      await subscribeNow();
+      // The mock "payment" succeeded - send them back to pick a photo again
+      // rather than guessing how to resume the exact in-flight scan.
+      startNewScan();
+    } catch (e) {
+      setSubscribeError(e.message || "Could not complete the subscription. Try again.");
+    } finally {
+      setSubscribing(false);
+    }
   }
 
   // Guest mode lets someone capture photos (so "Use as Guest" isn't a dead
@@ -237,8 +256,9 @@ export default function ScanScreen({ navigate, user, onScanSaved, isGuest }) {
       setPhase("result");
     } catch (e) {
       if (!isCurrentScan(scanIdRef.current, scanId)) return;
-      setErrorDetail(makeErrorDetail(e));
-      setPhase("error");
+      const detail = makeErrorDetail(e);
+      setErrorDetail(detail);
+      setPhase(detail.code === "trial_expired" ? "paywall" : "error");
     } finally {
       if (isCurrentScan(scanIdRef.current, scanId)) {
         captureInFlightRef.current = false;
@@ -327,8 +347,9 @@ export default function ScanScreen({ navigate, user, onScanSaved, isGuest }) {
       setPhase("result");
     } catch (e) {
       if (!isCurrentScan(scanIdRef.current, scanId)) return;
-      setErrorDetail(makeErrorDetail(e));
-      setPhase("error");
+      const detail = makeErrorDetail(e);
+      setErrorDetail(detail);
+      setPhase(detail.code === "trial_expired" ? "paywall" : "error");
     }
   }
 
@@ -458,6 +479,29 @@ export default function ScanScreen({ navigate, user, onScanSaved, isGuest }) {
           </View>
           <TouchableOpacity style={styles.primaryBtn} onPress={startNewScan}>
             <Text style={styles.primaryBtnText}>Try Again</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (phase === "paywall") {
+    const ed = errorDetail ?? { icon: "!", title: "Trial Ended", body: "Subscribe to keep identifying and valuing coins.", tip: null };
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <Header title="Scan Coin" onBack={() => navigate("home")} />
+        <View style={styles.center}>
+          <GoldCoin size={80} />
+          <Text style={styles.pageTitle}>{ed.title}</Text>
+          <Text style={styles.errorBody}>{ed.body}</Text>
+          {subscribeError ? <Text style={styles.authError}>{subscribeError}</Text> : null}
+          <TouchableOpacity style={styles.primaryBtn} onPress={handleSubscribe} disabled={subscribing}>
+            {subscribing
+              ? <ActivityIndicator color="#000" />
+              : <Text style={styles.primaryBtnText}>Subscribe for $5/month</Text>}
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.secondaryBtn} onPress={() => { startNewScan(); navigate("home"); }} disabled={subscribing}>
+            <Text style={styles.secondaryBtnText}>Not Now</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>

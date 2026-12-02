@@ -10,14 +10,10 @@ function resolveApiBaseUrl() {
   const configUrl = Constants.expoConfig?.extra?.apiBaseUrl?.trim();
   const url = envUrl || configUrl;
 
-  if (url) return url.replace(/\/$/, "");
-
-  console.warn("EXPO_PUBLIC_API_BASE_URL is not set - set it to your Render URL in .env.local");
-  return "http://localhost:5000";
+  return url ? url.replace(/\/$/, "") : "";
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();
-console.log("Obverse API base URL:", API_BASE_URL);
 
 // General Flask fetch wrapper. Protected scan and listing requests use
 // authenticatedRequest below to reject missing sessions before network access. Reads the
@@ -109,17 +105,6 @@ export async function identifyCoin(frontImage, backImage = null, sourceOrOptions
   });
 }
 
-export async function logScanToSheet(coinData, userName = "") {
-  const coin = [coinData.year, coinData.country, coinData.denomination]
-    .filter(v => v && v !== "Unknown")
-    .join(" ");
-  await apiFetch(`/api/log-scan`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ data: [{ Coin: coin, Time: new Date().toISOString(), User: userName }] }),
-  }).catch(() => {});
-}
-
 export async function generateEbayListing(coinLensResultOrCoinData, numistaData, valueEstimate, summary) {
   const payload = coinLensResultOrCoinData?.identification
     ? coinLensResultOrCoinData
@@ -131,20 +116,6 @@ export async function generateEbayListing(coinLensResultOrCoinData, numistaData,
       };
 
   return authenticatedRequest("/api/generate-ebay-listing", { method: "POST", body: payload });
-}
-
-// TEMP: verifies the full Expo -> Render -> Supabase auth flow. Calls the
-// backend's Supabase-protected /api/me and returns { id, email }.
-export async function getMe() {
-  let res;
-  try {
-    res = await apiFetch(`/api/me`);
-  } catch {
-    throw new ScanError("network", "No internet connection. Could not reach Obverse.");
-  }
-  const data = await readJsonResponse(res);
-  throwForErrorResponse(res, data);
-  return data;
 }
 
 // Authoritative badges for the signed-in user: identity comes from the JWT
@@ -163,23 +134,27 @@ export async function fetchMyBadges() {
   return data;
 }
 
-// TEMP: debug-only call to the backend's Supabase-protected /api/test-scan.
-// Sends no request body; the server derives user_id from the JWT and inserts
-// a fixed test row. Returns the inserted row ({ id, user_id, ... }).
-export async function postTestScan() {
-  let res;
-  try {
-    res = await apiFetch(`/api/test-scan`, { method: "POST" });
-  } catch {
-    throw new ScanError("network", "No internet connection. Could not reach Obverse.");
-  }
-  const data = await readJsonResponse(res);
-  try {
-    throwForErrorResponse(res, data);
-  } catch (e) {
-    e.status = res.status;
-    throw e;
-  }
-  return data;
+// Trial/subscription status for the signed-in user - identity comes from the
+// JWT server-side, never a client-supplied id. No real payment processor is
+// wired up yet: subscribeNow() just extends the server's subscribed_until,
+// simulating a successful monthly payment.
+export async function fetchSubscriptionStatus() {
+  return authenticatedRequest("/api/subscription-status");
+}
+
+export async function subscribeNow() {
+  return authenticatedRequest("/api/subscribe", { method: "POST" });
+}
+
+export async function sendLoginCode() {
+  return authenticatedRequest("/api/login-code/send", { method: "POST" });
+}
+
+export async function verifyLoginCode(code) {
+  return authenticatedRequest("/api/login-code/verify", { method: "POST", body: { code } });
+}
+
+export async function deleteAccount() {
+  return authenticatedRequest("/api/account", { method: "DELETE" });
 }
 

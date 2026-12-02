@@ -3,7 +3,9 @@ import re
 import base64
 import binascii
 import hashlib
+import hmac
 import json
+import secrets
 import logging
 import time
 from datetime import datetime, timedelta, timezone
@@ -11,12 +13,14 @@ from urllib.parse import urlparse
 
 import requests
 from dotenv import load_dotenv
-from flask import Flask, Response, g, jsonify, request
+from flask import Flask, Response, g, jsonify, render_template, request
 from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
+import auth as auth_module
+import mailer
 import supabase_admin
-from auth import require_auth
+from auth import require_auth, require_auth_unverified
 from require_user import require_user
 from badges import evaluate_badges
 from supabase_admin import (
@@ -27,7 +31,15 @@ from supabase_admin import (
     fetch_scans_for_user,
     fetch_scans_for_users,
     fetch_profile_created_at,
+    fetch_profile_access_info,
+    set_subscription_until,
     fetch_leaderboard_rows,
+    delete_auth_user,
+    fetch_login_code,
+    save_login_code,
+    claim_login_code_attempt,
+    delete_login_code,
+    mark_session_verified,
     SupabaseAdminError,
 )
 from mock_openai import (
@@ -64,6 +76,32 @@ NON_REASONING_MODEL_PREFIXES = ("gpt-4", "gpt-3.5")
 # M6 cost protection: independent of any OpenAI-side spending limit.
 DAILY_SCAN_LIMIT = int(os.environ.get("DAILY_SCAN_LIMIT", "20"))
 MAX_IMAGE_BYTES = int(os.environ.get("MAX_IMAGE_BYTES", str(8 * 1024 * 1024)))
+
+# Trial/subscription gate: admins scan for free always; everyone else gets
+# TRIAL_DAYS free from account creation, then needs an active subscription.
+# No real payment processor is wired up yet - POST /api/subscribe just
+# extends subscribed_until by SUBSCRIPTION_DAYS, simulating a successful
+# monthly payment.
+TRIAL_DAYS = int(os.environ.get("TRIAL_DAYS", "7"))
+SUBSCRIPTION_DAYS = int(os.environ.get("SUBSCRIPTION_DAYS", "30"))
+SUBSCRIPTION_PRICE_USD = float(os.environ.get("SUBSCRIPTION_PRICE_USD", "5"))
+# PAYWALL_ENABLED=false launches free: everyone has scan access (still capped
+# by DAILY_SCAN_LIMIT) and the mock /api/subscribe is switched off. The store
+# builds must run with it off until real App Store / Play billing replaces
+# the mock - a button that unlocks a paid tier without paying is rejected.
+PAYWALL_ENABLED = os.environ.get("PAYWALL_ENABLED", "true").lower() == "true"
+
+# Emailed 6-digit code required after every password sign-in.
+LOGIN_CODE_TTL_SECONDS = int(os.environ.get("LOGIN_CODE_TTL_SECONDS", "120"))
+LOGIN_CODE_RESEND_SECONDS = int(os.environ.get("LOGIN_CODE_RESEND_SECONDS", "30"))
+LOGIN_CODE_MAX_ATTEMPTS = int(os.environ.get("LOGIN_CODE_MAX_ATTEMPTS", "5"))
+# App Store / Play reviewers can't read the inbox: this one account gets
+# REVIEW_LOGIN_CODE instead of an emailed code. Leave either empty to disable.
+REVIEW_ACCOUNT_EMAIL = os.environ.get("REVIEW_ACCOUNT_EMAIL", "").strip().lower()
+REVIEW_LOGIN_CODE = os.environ.get("REVIEW_LOGIN_CODE", "").strip()
+
+# Shown on the public /privacy and /delete-account pages.
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "").strip()
 
 # V1: eBay listing generation is disabled by default (not part of the V1
 # scope). The implementation is kept intact behind this flag so it can be
@@ -2434,6 +2472,73 @@ def persist_scan(user_id, identification, valuation, source, tz_offset_minutes):
 
 
 # ---------------------------------------------------------------------------
+# Trial/subscription scan gate
+# ---------------------------------------------------------------------------
+
+def _parse_utc_datetime(value):
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _trial_end(created_at):
+    created = _parse_utc_datetime(created_at)
+    return created + timedelta(days=TRIAL_DAYS) if created else None
+
+
+def build_access_status(access):
+    """Pure: turns one profiles row ({role, created_at, subscribed_until})
+    into the scan-access status both the gate below and
+    GET /api/subscription-status return. Never trusts anything but this
+    service-role-fetched row - role/created_at/subscribed_until are never
+    taken from the client."""
+    now = datetime.now(timezone.utc)
+    role = str((access or {}).get("role") or "").strip().lower()
+    is_admin = role == "admin"
+
+    trial_ends_at = _trial_end((access or {}).get("created_at"))
+    in_trial = bool(trial_ends_at and now <= trial_ends_at)
+    trial_days_remaining = max(0, (trial_ends_at - now).days + 1) if in_trial else 0
+
+    subscribed_until = _parse_utc_datetime((access or {}).get("subscribed_until"))
+    is_subscribed = bool(subscribed_until and now < subscribed_until)
+
+    return {
+        "has_access": not PAYWALL_ENABLED or is_admin or in_trial or is_subscribed,
+        "paywall_enabled": PAYWALL_ENABLED,
+        "is_admin": is_admin,
+        "in_trial": in_trial,
+        "trial_days_remaining": trial_days_remaining,
+        "trial_ends_at": trial_ends_at.isoformat() if trial_ends_at else None,
+        "is_subscribed": is_subscribed,
+        "subscribed_until": subscribed_until.isoformat() if subscribed_until else None,
+        "subscription_price_usd": SUBSCRIPTION_PRICE_USD,
+    }
+
+
+def check_scan_access(user_id):
+    """Raises CoinLensError(trial_expired, ..., 402) if this user may not
+    scan right now. Runs before the (paid) AI call, same ordering as the
+    daily quota check below."""
+    try:
+        access = fetch_profile_access_info(user_id)
+    except SupabaseAdminError as error:
+        app.logger.error("access status fetch failed for user_id=%s: %s", user_id, error)
+        raise CoinLensError("access_check_failed", "Could not verify your account access. Try again shortly.", 503)
+
+    status = build_access_status(access)
+    if not status["has_access"]:
+        raise CoinLensError(
+            "trial_expired",
+            f"Your free trial has ended. Subscribe for ${SUBSCRIPTION_PRICE_USD:g}/month to keep scanning.",
+            402,
+        )
+
+
+# ---------------------------------------------------------------------------
 # M6: daily AI-attempt quota (Supabase-backed, survives restarts/multi-worker)
 # ---------------------------------------------------------------------------
 
@@ -2500,11 +2605,14 @@ def identify_coin():
     if source not in ("camera", "gallery"):
         return error_response(CoinLensError("invalid_source", "source must be 'camera' or 'gallery'.", 400))
 
+    mock = should_use_mock_coin_response()
+    if not mock:
+        check_scan_access(g.user_id)
+
     front_image, back_image = read_identification_images()
     log_identification_image_inputs(front_image, back_image)
     tz_offset_minutes = read_request_field("tz_offset_minutes")
 
-    mock = should_use_mock_coin_response()
     usage_id, remaining = (None, None)
     if not mock:
         usage_id, remaining = check_and_reserve_quota(g.user_id)
@@ -2539,6 +2647,214 @@ def identify_coin():
     if remaining is not None:
         body["remaining_today"] = remaining
     return jsonify(body)
+
+
+@app.route("/api/subscription-status", methods=["GET"])
+@require_auth
+def subscription_status():
+    """Lets the client show trial/subscription status (days left, etc.)
+    without needing to attempt a scan first. Identity comes only from the
+    verified JWT - never a client-supplied user id."""
+    try:
+        access = fetch_profile_access_info(g.user_id)
+    except SupabaseAdminError as error:
+        app.logger.error("access status fetch failed for user_id=%s: %s", g.user_id, error)
+        return error_response(CoinLensError("access_check_failed", "Could not verify your account access. Try again shortly.", 503))
+
+    return jsonify(build_access_status(access))
+
+
+@app.route("/api/subscribe", methods=["POST"])
+@require_auth
+def subscribe():
+    """Mock "subscribe for $5/month" action - no real payment processor is
+    wired up yet. Extends the signed-in user's own subscribed_until by
+    SUBSCRIPTION_DAYS from whichever is later, now or their current
+    subscribed_until (so subscribing early stacks instead of wasting time
+    left on an existing subscription). Identity and the resulting date both
+    come only from the server; the client can never set its own expiry."""
+    if not PAYWALL_ENABLED:
+        return error_response(CoinLensError("subscriptions_unavailable", "Subscriptions aren't available - scanning is free.", 404))
+    try:
+        access = fetch_profile_access_info(g.user_id)
+    except SupabaseAdminError as error:
+        app.logger.error("access status fetch failed for user_id=%s: %s", g.user_id, error)
+        return error_response(CoinLensError("access_check_failed", "Could not verify your account access. Try again shortly.", 503))
+
+    now = datetime.now(timezone.utc)
+    current_until = _parse_utc_datetime((access or {}).get("subscribed_until"))
+    base = current_until if current_until and current_until > now else now
+    new_until = base + timedelta(days=SUBSCRIPTION_DAYS)
+
+    try:
+        updated = set_subscription_until(g.user_id, new_until.isoformat())
+    except SupabaseAdminError as error:
+        app.logger.error("subscribe failed for user_id=%s: %s", g.user_id, error)
+        return error_response(CoinLensError("subscribe_failed", "Could not complete the subscription. Try again.", 500))
+
+    app.logger.info("[subscribe] user_id=%s subscribed_until=%s", g.user_id, updated.get("subscribed_until"))
+    return jsonify(build_access_status(updated))
+
+
+def _hash_login_code(session_id, code):
+    return hashlib.sha256(f"{session_id}:{code}".encode("utf-8")).hexdigest()
+
+
+def _seconds_until(moment, now):
+    return max(0, int((moment - now).total_seconds() + 0.999))
+
+
+def _is_review_account(email):
+    return bool(
+        REVIEW_ACCOUNT_EMAIL
+        and re.fullmatch(r"\d{6}", REVIEW_LOGIN_CODE)
+        and str(email or "").strip().lower() == REVIEW_ACCOUNT_EMAIL
+    )
+
+
+@app.route("/api/login-code/send", methods=["POST"])
+@require_auth_unverified
+def send_login_code():
+    """Emails a fresh 6-digit code for the caller's current session, unless
+    the session is already verified or a code went out too recently. Always
+    returns the remaining lifetime so the client can show a countdown."""
+    if not auth_module.REQUIRE_LOGIN_CODE:
+        return jsonify({"verified": True})
+    if not g.session_id or not g.user_email:
+        return error_response(CoinLensError("auth_invalid", "Your session is missing details. Sign in again.", 401))
+
+    try:
+        if auth_module.session_verified(g.session_id, g.user_id):
+            return jsonify({"verified": True})
+        existing = fetch_login_code(g.session_id)
+    except SupabaseAdminError as error:
+        app.logger.error("login code lookup failed for user_id=%s: %s", g.user_id, error)
+        return error_response(CoinLensError("login_code_failed", "Could not send your code. Try again shortly.", 503))
+
+    now = datetime.now(timezone.utc)
+    if existing:
+        sent_at = _parse_utc_datetime(existing.get("sent_at"))
+        expires_at = _parse_utc_datetime(existing.get("expires_at"))
+        resend_at = sent_at + timedelta(seconds=LOGIN_CODE_RESEND_SECONDS) if sent_at else now
+        if expires_at and expires_at > now and resend_at > now:
+            return jsonify({
+                "verified": False,
+                "sent": False,
+                "expires_in_seconds": _seconds_until(expires_at, now),
+                "resend_in_seconds": _seconds_until(resend_at, now),
+            })
+
+    review_account = _is_review_account(g.user_email)
+    if not review_account and not mailer.is_configured():
+        app.logger.error("login code requested but SMTP is not configured")
+        return error_response(CoinLensError("email_unconfigured", "Sign-in codes can't be emailed right now. Try again later.", 503))
+
+    code = REVIEW_LOGIN_CODE if review_account else f"{secrets.randbelow(1_000_000):06d}"
+    expires_at = now + timedelta(seconds=LOGIN_CODE_TTL_SECONDS)
+    minutes = LOGIN_CODE_TTL_SECONDS // 60
+    lifetime = f"{minutes} minute{'s' if minutes != 1 else ''}" if LOGIN_CODE_TTL_SECONDS % 60 == 0 else f"{LOGIN_CODE_TTL_SECONDS} seconds"
+    try:
+        save_login_code(g.session_id, g.user_id, _hash_login_code(g.session_id, code), expires_at.isoformat(), now.isoformat())
+        if not review_account:
+            mailer.send_email(
+                g.user_email,
+                f"Your Obverse sign-in code: {code}",
+                f"Your Obverse sign-in code is {code}\n\nIt expires in {lifetime}. "
+                "If you didn't try to sign in, change your password - someone may know it.",
+            )
+    except SupabaseAdminError as error:
+        app.logger.error("login code save failed for user_id=%s: %s", g.user_id, error)
+        return error_response(CoinLensError("login_code_failed", "Could not send your code. Try again shortly.", 503))
+    except mailer.MailerError as error:
+        app.logger.error("login code email failed for user_id=%s: %s", g.user_id, error)
+        return error_response(CoinLensError("login_code_failed", "Could not email your code. Try again shortly.", 503))
+
+    app.logger.info("[login-code] sent for user_id=%s", g.user_id)
+    return jsonify({
+        "verified": False,
+        "sent": True,
+        "expires_in_seconds": LOGIN_CODE_TTL_SECONDS,
+        "resend_in_seconds": LOGIN_CODE_RESEND_SECONDS,
+    })
+
+
+@app.route("/api/login-code/verify", methods=["POST"])
+@require_auth_unverified
+def verify_login_code():
+    if not auth_module.REQUIRE_LOGIN_CODE:
+        return jsonify({"verified": True})
+    if not g.session_id:
+        return error_response(CoinLensError("auth_invalid", "Your session is missing details. Sign in again.", 401))
+
+    code = str((request.get_json(force=True, silent=True) or {}).get("code") or "").strip()
+    if not re.fullmatch(r"\d{6}", code):
+        return error_response(CoinLensError("code_invalid", "Enter the 6-digit code from your email.", 400))
+
+    try:
+        existing = fetch_login_code(g.session_id)
+    except SupabaseAdminError as error:
+        app.logger.error("login code lookup failed for user_id=%s: %s", g.user_id, error)
+        return error_response(CoinLensError("login_code_failed", "Could not check your code. Try again shortly.", 503))
+
+    now = datetime.now(timezone.utc)
+    expires_at = _parse_utc_datetime((existing or {}).get("expires_at"))
+    if not existing or existing.get("user_id") != g.user_id or not expires_at or expires_at <= now:
+        return error_response(CoinLensError("code_expired", "That code has expired. Request a new one.", 400))
+
+    attempts = int(existing.get("attempts") or 0)
+    if attempts >= LOGIN_CODE_MAX_ATTEMPTS:
+        return error_response(CoinLensError("code_attempts_exceeded", "Too many incorrect tries. Request a new code.", 429))
+
+    try:
+        if not claim_login_code_attempt(g.session_id, attempts):
+            return error_response(CoinLensError("code_busy", "Still checking your last try. Try again.", 409))
+        if not hmac.compare_digest(existing.get("code_hash") or "", _hash_login_code(g.session_id, code)):
+            remaining = LOGIN_CODE_MAX_ATTEMPTS - (attempts + 1)
+            if remaining <= 0:
+                return error_response(CoinLensError("code_attempts_exceeded", "Too many incorrect tries. Request a new code.", 429))
+            return error_response(CoinLensError(
+                "code_invalid",
+                f"That code is incorrect. {remaining} tr{'y' if remaining == 1 else 'ies'} left.",
+                400,
+                {"attempts_remaining": remaining},
+            ))
+
+        mark_session_verified(g.session_id, g.user_id)
+        delete_login_code(g.session_id)
+    except SupabaseAdminError as error:
+        app.logger.error("login code verify failed for user_id=%s: %s", g.user_id, error)
+        return error_response(CoinLensError("login_code_failed", "Could not check your code. Try again shortly.", 503))
+
+    auth_module.remember_verified_session(g.session_id, g.user_id)
+    app.logger.info("[login-code] verified user_id=%s", g.user_id)
+    return jsonify({"verified": True})
+
+
+@app.route("/api/account", methods=["DELETE"])
+@require_auth
+def delete_account():
+    """Permanently deletes the signed-in user's own account and data (required
+    by App Store guideline 5.1.1(v)). Identity comes only from the JWT."""
+    try:
+        delete_auth_user(g.user_id)
+    except SupabaseAdminError as error:
+        app.logger.error("account delete failed for user_id=%s: %s", g.user_id, error)
+        return error_response(CoinLensError("account_delete_failed", "Could not delete your account. Try again shortly.", 500))
+
+    app.logger.info("[account] deleted user_id=%s", g.user_id)
+    return jsonify({"deleted": True})
+
+
+def _require_admin():
+    """Returns an error response unless the JWT's user has the admin role."""
+    try:
+        access = fetch_profile_access_info(g.user_id)
+    except SupabaseAdminError as error:
+        app.logger.error("admin check failed for user_id=%s: %s", g.user_id, error)
+        return error_response(CoinLensError("access_check_failed", "Could not verify your account access. Try again shortly.", 503))
+    if (access or {}).get("role") != "admin":
+        return error_response(CoinLensError("forbidden", "Admin access required.", 403))
+    return None
 
 
 @app.route("/api/generate-ebay-listing", methods=["POST"])
@@ -2613,7 +2929,11 @@ def pcgs_value(pcgs_number):
 
 
 @app.route("/api/log-scan", methods=["POST"])
+@require_auth
 def log_scan():
+    denied = _require_admin()
+    if denied:
+        return denied
     if should_use_mock_coin_response():
         log_mock_response("/api/log-scan")
         return jsonify({"success": True, "marker": MOCK_MARKER})
@@ -2627,7 +2947,11 @@ def log_scan():
 
 
 @app.route("/api/scans", methods=["GET"])
+@require_auth
 def get_scans():
+    denied = _require_admin()
+    if denied:
+        return denied
     if should_use_mock_coin_response():
         log_mock_response("/api/scans")
         return jsonify([dict(MOCK_SCAN_ROW)])
@@ -2639,25 +2963,19 @@ def get_scans():
     return proxy_response(upstream)
 
 
-@app.route("/api/test-scan", methods=["POST"])
-@require_user
-def test_scan():
-    payload = {
-        "user_id": g.user_id,
-        "coin_name": "Lincoln Wheat Cent",
-        "year": 1946,
-        "estimated_value": 0.20,
-        "source": "camera",
-    }
-    try:
-        row = insert_scan(payload)
-    except SupabaseAdminError as error:
-        app.logger.error("test_scan insert failed for user_id=%s: %s", g.user_id, error)
-        return jsonify({"error": {"code": "scan_insert_failed", "message": "Could not save scan."}}), 500
+# ---------------------------------------------------------------------------
+# Public pages the App Store / Play listings link to (no auth).
+# ---------------------------------------------------------------------------
 
-    app.logger.info("test_scan created scan id=%s for user_id=%s", row.get("id"), g.user_id)
-    return jsonify(row), 201
+@app.route("/privacy", methods=["GET"])
+def privacy_policy():
+    return render_template("privacy.html", support_email=SUPPORT_EMAIL)
+
+
+@app.route("/delete-account", methods=["GET"])
+def delete_account_info():
+    return render_template("delete_account.html", support_email=SUPPORT_EMAIL)
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=True)
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=os.environ.get("FLASK_DEBUG") == "1")

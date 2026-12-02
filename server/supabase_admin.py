@@ -304,6 +304,71 @@ def fetch_profile_created_at(user_id: str):
     return rows[0].get("created_at") if rows else None
 
 
+def fetch_profile_access_info(user_id: str):
+    """Reads one user's own role/created_at/subscribed_until (service-role) -
+    the trusted basis for the trial/subscription scan gate. Always derived
+    from the authenticated user's own JWT-verified id, never a
+    client-supplied one."""
+    _require_config()
+    url = f"{SUPABASE_URL}/rest/v1/profiles"
+    try:
+        response = _request_with_gateway_retry(
+            requests.get, url,
+            params={"id": f"eq.{user_id}", "select": "role,created_at,subscribed_until"},
+            headers=_headers(), timeout=REQUEST_TIMEOUT,
+        )
+    except requests.RequestException as error:
+        logger.error("supabase fetch_profile_access_info request failed: %s", error)
+        raise SupabaseAdminError(f"profile fetch request failed: {error}") from error
+
+    if not response.ok:
+        logger.error(
+            "supabase fetch_profile_access_info failed: status=%s body=%s",
+            response.status_code, response.text[:500],
+        )
+        raise SupabaseAdminError(
+            f"profile fetch failed: status={response.status_code} body={response.text[:500]}"
+        )
+    try:
+        rows = response.json() or []
+    except ValueError as error:
+        raise SupabaseAdminError("profile fetch returned an unreadable body.") from error
+    return rows[0] if rows else None
+
+
+def set_subscription_until(user_id: str, until_iso: str) -> dict:
+    """Sets one user's profiles.subscribed_until (service-role) - the mock
+    "subscribe" action; no real payment processor is wired up yet. Always
+    derived from the authenticated user's own JWT-verified id, and the
+    resulting date is always computed server-side, never taken from the
+    client."""
+    _require_config()
+    url = f"{SUPABASE_URL}/rest/v1/profiles?id=eq.{user_id}"
+    try:
+        response = requests.patch(
+            url, json={"subscribed_until": until_iso}, headers=_headers(), timeout=REQUEST_TIMEOUT,
+        )
+    except requests.RequestException as error:
+        logger.error("supabase set_subscription_until request failed: %s", error)
+        raise SupabaseAdminError(f"subscription update request failed: {error}") from error
+
+    if not response.ok:
+        logger.error(
+            "supabase set_subscription_until failed: status=%s body=%s",
+            response.status_code, response.text[:500],
+        )
+        raise SupabaseAdminError(
+            f"subscription update failed: status={response.status_code} body={response.text[:500]}"
+        )
+    try:
+        rows = response.json() or []
+    except ValueError as error:
+        raise SupabaseAdminError("subscription update returned an unreadable body.") from error
+    if not rows:
+        raise SupabaseAdminError("subscription update did not return the updated profile row.")
+    return rows[0]
+
+
 def fetch_leaderboard_rows() -> list:
     """Calls the existing leaderboard() RPC with the service-role client -
     the same safe aggregate rows the client already reads directly
@@ -333,6 +398,101 @@ def fetch_leaderboard_rows() -> list:
         return response.json() or []
     except ValueError as error:
         raise SupabaseAdminError("leaderboard RPC returned an unreadable body.") from error
+
+
+def delete_auth_user(user_id: str) -> None:
+    """Deletes the user from Supabase Auth (service-role). Their profiles row,
+    and through it their scans and api_usage rows, are removed by the
+    ON DELETE CASCADE foreign keys. A user that is already gone counts as
+    deleted."""
+    _require_config()
+    url = f"{SUPABASE_URL}/auth/v1/admin/users/{user_id}"
+    try:
+        response = requests.delete(url, headers=_headers(), timeout=REQUEST_TIMEOUT)
+    except requests.RequestException as error:
+        logger.error("supabase delete_auth_user request failed: %s", error)
+        raise SupabaseAdminError(f"user delete request failed: {error}") from error
+
+    if response.status_code == 404:
+        return
+    if not response.ok:
+        logger.error(
+            "supabase delete_auth_user failed: status=%s body=%s",
+            response.status_code, response.text[:500],
+        )
+        raise SupabaseAdminError(
+            f"user delete failed: status={response.status_code} body={response.text[:500]}"
+        )
+
+
+def _rest(method, table, *, params=None, json=None, prefer=None, context):
+    """One service-role PostgREST call; returns the parsed JSON body (or None
+    for an empty one). Raises SupabaseAdminError on any failure."""
+    _require_config()
+    headers = _headers()
+    if prefer:
+        headers["Prefer"] = prefer
+    try:
+        response = _request_with_gateway_retry(
+            getattr(requests, method), f"{SUPABASE_URL}/rest/v1/{table}",
+            params=params, json=json, headers=headers, timeout=REQUEST_TIMEOUT,
+        )
+    except requests.RequestException as error:
+        logger.error("supabase %s request failed: %s", context, error)
+        raise SupabaseAdminError(f"{context} request failed: {error}") from error
+
+    if not response.ok:
+        logger.error("supabase %s failed: status=%s body=%s", context, response.status_code, response.text[:500])
+        raise SupabaseAdminError(f"{context} failed: status={response.status_code} body={response.text[:500]}")
+    if not response.content:
+        return None
+    try:
+        return response.json()
+    except ValueError as error:
+        raise SupabaseAdminError(f"{context} returned an unreadable body.") from error
+
+
+def fetch_login_code(session_id: str):
+    rows = _rest("get", "login_codes", params={"session_id": f"eq.{session_id}", "select": "*"},
+                 context="login code fetch") or []
+    return rows[0] if rows else None
+
+
+def save_login_code(session_id: str, user_id: str, code_hash: str, expires_at_iso: str, sent_at_iso: str) -> None:
+    """Replaces any earlier code for this session, resetting its attempts."""
+    _rest("post", "login_codes", params={"on_conflict": "session_id"},
+          json={"session_id": session_id, "user_id": user_id, "code_hash": code_hash,
+                "expires_at": expires_at_iso, "sent_at": sent_at_iso, "attempts": 0},
+          prefer="resolution=merge-duplicates,return=minimal", context="login code save")
+
+
+def claim_login_code_attempt(session_id: str, seen_attempts: int) -> bool:
+    """Atomically bumps attempts from ``seen_attempts`` to +1. False means a
+    concurrent guess got there first, so parallel requests can't exceed the
+    attempt limit."""
+    rows = _rest("patch", "login_codes",
+                 params={"session_id": f"eq.{session_id}", "attempts": f"eq.{seen_attempts}"},
+                 json={"attempts": seen_attempts + 1}, prefer="return=representation",
+                 context="login code attempt claim") or []
+    return bool(rows)
+
+
+def delete_login_code(session_id: str) -> None:
+    _rest("delete", "login_codes", params={"session_id": f"eq.{session_id}"},
+          prefer="return=minimal", context="login code delete")
+
+
+def mark_session_verified(session_id: str, user_id: str) -> None:
+    _rest("post", "verified_sessions", params={"on_conflict": "session_id"},
+          json={"session_id": session_id, "user_id": user_id},
+          prefer="resolution=merge-duplicates,return=minimal", context="verified session save")
+
+
+def is_session_verified(session_id: str, user_id: str) -> bool:
+    rows = _rest("get", "verified_sessions",
+                 params={"session_id": f"eq.{session_id}", "user_id": f"eq.{user_id}", "select": "session_id"},
+                 context="verified session fetch") or []
+    return bool(rows)
 
 
 def update_api_usage(usage_id: str, payload: dict) -> None:

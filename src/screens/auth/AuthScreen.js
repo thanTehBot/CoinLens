@@ -3,15 +3,16 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
   ScrollView,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import GoldCoin from "../../components/GoldCoin";
 import styles from "../../theme/styles";
+import { isValidEmail } from "../../../authLogic";
 
 function PasswordInput({ label, value, onChangeText, autoComplete }) {
   const [visible, setVisible] = useState(false);
@@ -67,12 +68,14 @@ export default function AuthScreen({ onSignIn, onSignUp, onGuest }) {
       if (tab === "signup") {
         if (!name.trim()) throw new Error("Username is required.");
         if (!email.trim()) throw new Error("Email is required.");
+        if (!isValidEmail(email)) throw new Error("Enter a valid email address, like name@example.com.");
         if (password.length < 6) throw new Error("Password must be at least 6 characters.");
         if (!confirmPassword) throw new Error("Please confirm your password.");
         if (password !== confirmPassword) throw new Error("Passwords do not match.");
         await onSignUp(name.trim(), email.trim().toLowerCase(), password);
       } else {
         if (!email.trim() || !password) throw new Error("Enter your email and password.");
+        if (!isValidEmail(email)) throw new Error("Enter a valid email address, like name@example.com.");
         await onSignIn(email.trim().toLowerCase(), password);
       }
     } catch (e) {
@@ -104,7 +107,7 @@ export default function AuthScreen({ onSignIn, onSignUp, onGuest }) {
             {tab === "signup" && (
               <TextInput style={styles.input} placeholder="Username" placeholderTextColor="rgba(255,215,0,0.35)" value={name} onChangeText={setName} autoCapitalize="none" />
             )}
-            <TextInput style={styles.input} placeholder="Email" placeholderTextColor="rgba(255,215,0,0.35)" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
+            <TextInput style={styles.input} placeholder="Email" placeholderTextColor="rgba(255,215,0,0.35)" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="emailAddress" />
             <PasswordInput key={tab} label="Password" value={password} onChangeText={setPassword} autoComplete={tab === "signup" ? "new-password" : "current-password"} />
             {tab === "signup" && (
               <PasswordInput label="Confirm Password" value={confirmPassword} onChangeText={setConfirmPassword} autoComplete="new-password" />

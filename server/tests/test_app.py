@@ -14,6 +14,7 @@ SERVER_DIR = os.path.dirname(os.path.dirname(__file__))
 if SERVER_DIR not in sys.path:
     sys.path.insert(0, SERVER_DIR)
 
+os.environ.setdefault("REQUIRE_LOGIN_CODE", "false")
 import app as coinlens_app
 import auth as coinlens_auth
 from mock_openai import MOCK_MARKER
@@ -63,6 +64,12 @@ class CoinLensApiTests(unittest.TestCase):
         coinlens_app.DAILY_SCAN_LIMIT = 20
         coinlens_app.MAX_IMAGE_BYTES = 8 * 1024 * 1024
         coinlens_app.ENABLE_EBAY_LISTING = False
+        # Trial/subscription gate: admin role always has access, so tests
+        # below (none of which are about the gate itself) don't need to
+        # fabricate a created_at/subscribed_until too.
+        access_patcher = mock.patch.object(coinlens_app, "fetch_profile_access_info", return_value={"role": "admin"})
+        access_patcher.start()
+        self.addCleanup(access_patcher.stop)
 
     def enable_mock(self):
         coinlens_app.MOCK_MODE = True
@@ -394,13 +401,48 @@ class CoinLensApiTests(unittest.TestCase):
 
         numista = self.client.get("/api/numista-specs?q=cent").get_json()
         pcgs = self.client.get("/api/pcgs-value/2731").get_json()
-        log_scan = self.client.post("/api/log-scan", json={}).get_json()
-        scans = self.client.get("/api/scans").get_json()
+        log_scan = self.client.post("/api/log-scan", json={}, headers=self.auth_headers).get_json()
+        scans = self.client.get("/api/scans", headers=self.auth_headers).get_json()
 
         self.assertEqual(numista["items"][0]["title"], "Lincoln Cent - Wheat reverse")
         self.assertEqual(pcgs["price"], 12.34)
         self.assertEqual(log_scan, {"success": True, "marker": MOCK_MARKER})
         self.assertEqual(scans[0]["Coin"], "1946 United States Lincoln Wheat Cent")
+
+    def test_scan_log_routes_require_authentication(self):
+        self.assertEqual(self.client.get("/api/scans").status_code, 401)
+        self.assertEqual(self.client.post("/api/log-scan", json={}).status_code, 401)
+
+    def test_scan_log_routes_reject_non_admins(self):
+        self.enable_mock()
+        with mock.patch.object(coinlens_app, "fetch_profile_access_info", return_value={"role": "member"}):
+            self.assertEqual(self.client.get("/api/scans", headers=self.auth_headers).status_code, 403)
+            self.assertEqual(self.client.post("/api/log-scan", json={}, headers=self.auth_headers).status_code, 403)
+
+    def test_test_scan_route_removed(self):
+        self._authenticate()
+        self.assertEqual(self.client.post("/api/test-scan", headers=self.auth_headers).status_code, 404)
+
+    def test_delete_account_requires_authentication(self):
+        with mock.patch.object(coinlens_app, "delete_auth_user") as delete_fn:
+            response = self.client.delete("/api/account")
+        self.assertEqual(response.status_code, 401)
+        delete_fn.assert_not_called()
+
+    def test_delete_account_deletes_only_the_tokens_own_user(self):
+        self._authenticate()
+        with mock.patch.object(coinlens_app, "delete_auth_user") as delete_fn:
+            response = self.client.delete("/api/account", headers=self.auth_headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"deleted": True})
+        delete_fn.assert_called_once_with("user-123")
+
+    def test_delete_account_reports_failure(self):
+        self._authenticate()
+        with mock.patch.object(coinlens_app, "delete_auth_user", side_effect=coinlens_app.SupabaseAdminError("boom")):
+            response = self.client.delete("/api/account", headers=self.auth_headers)
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.get_json()["error"]["code"], "account_delete_failed")
 
     def test_openai_chat_route_removed(self):
         self._authenticate()

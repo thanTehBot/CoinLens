@@ -45,15 +45,20 @@ const ERROR_DISPLAY = {
   payload_too_large: { icon: "!", title: "Upload Too Large", tip: "Try a smaller or more compressed photo." },
   invalid_source: { icon: "!", title: "Something Went Wrong", tip: "Try scanning again." },
   scan_insert_failed: { icon: "!", title: "Couldn't Save Scan", tip: "The coin was identified but saving it failed. Try again." },
+  trial_expired: { icon: "!", title: "Trial Ended", tip: "Subscribe to keep identifying and valuing coins." },
+  access_check_failed: { icon: "!", title: "Service Issue", tip: "Couldn't verify your account access. Try again shortly." },
   unknown: { icon: "!", title: "Something Went Wrong", tip: "Try scanning again." },
 };
 
-// The one error code that should not offer a retry: the daily scan quota is
-// exhausted, so retrying the same request will just fail again. The UI uses
-// this to swap "Try Again" for "Back to Home" without touching any other
-// error's retry flow.
+// Error codes that should not offer a plain retry: retrying the same
+// request will just fail again until something else changes (the daily
+// quota resets, or the user subscribes). The UI uses this to swap
+// "Try Again" for "Back to Home" (or a dedicated action) without touching
+// any other error's retry flow.
+const NON_RETRYABLE_CODES = new Set(["quota_exceeded", "trial_expired"]);
+
 function isRetryableErrorCode(code) {
-  return code !== "quota_exceeded";
+  return !NON_RETRYABLE_CODES.has(code);
 }
 
 const SECONDS_PER_MINUTE = 60;

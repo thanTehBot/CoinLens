@@ -428,6 +428,12 @@ const styles = StyleSheet.create({
     borderRadius: 32, paddingVertical: 14, alignItems: "center", ...GOLD_GLOW,
   },
   signOutText: { fontSize: 16, fontWeight: "700", color: "rgba(255,215,0,0.6)" },
+  codeInput: { fontSize: 30, fontWeight: "800", letterSpacing: 10, textAlign: "center", color: GOLD },
+  codeHint: { fontSize: 14, color: "rgba(255,215,0,0.6)", textAlign: "center" },
+  codeHintExpired: { fontSize: 14, color: "#FF4444", textAlign: "center", fontWeight: "600" },
+  accountLinkBtn: { alignItems: "center", paddingVertical: 10 },
+  accountLinkText: { fontSize: 14, color: "rgba(255,255,255,0.5)", textDecorationLine: "underline" },
+  deleteAccountText: { fontSize: 14, fontWeight: "600", color: "#FF4444" },
 
   // Badges screen
   badgesScroll: { padding: 20, paddingBottom: 40 },
@@ -459,6 +465,12 @@ const styles = StyleSheet.create({
   roleBadgeAdmin: { marginTop: 4, backgroundColor: "rgba(255,165,0,0.15)", borderRadius: 20, borderWidth: 1, borderColor: "rgba(255,165,0,0.5)", paddingHorizontal: 14, paddingVertical: 4 },
   roleBadgeMember: { marginTop: 4, backgroundColor: "rgba(255,215,0,0.08)", borderRadius: 20, borderWidth: 1, borderColor: "rgba(255,215,0,0.2)", paddingHorizontal: 14, paddingVertical: 4 },
   roleBadgeText: { fontSize: 12, fontWeight: "700", color: GOLD, letterSpacing: 0.5 },
+
+  // Trial/subscription status (Account screen)
+  membershipRow: { alignItems: "center", gap: 6, marginTop: 6 },
+  membershipText: { fontSize: 13, color: "rgba(255,215,0,0.6)" },
+  membershipBtn: { marginTop: 4, backgroundColor: GOLD, paddingHorizontal: 18, paddingVertical: 8, borderRadius: 18 },
+  membershipBtnText: { fontSize: 13, fontWeight: "700", color: "#000" },
 
   // Admin panel button on account screen
   lbCatRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 4 },
