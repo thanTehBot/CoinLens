@@ -575,18 +575,20 @@ denomination or year cannot actually be read must stay "uncertain".
 - "year" must be exactly one four-digit year read or derived from the coin - never a range, "circa", \
 "possibly ...", or a guess.
 
-Set "status" to "identified" only when country, denomination, year, and mint mark (when the \
-country/denomination normally carries one) are all supported by legible evidence. Set it to "uncertain" whenever \
-any of those is illegible, guessed, or unknown - even if the others are perfectly clear - or when the photo is \
-blurry, too dark, cropped, glare-obscured, or otherwise not clear enough. When uncertain, explain in \
-"unidentifiable_reason" what a better photo would need to show (for example: sharper focus, more even lighting, \
-the full coin in frame, the reverse side, or a clearer view of the date).
+Set "status" to "identified" when country, denomination and year are all supported by legible evidence. \
+Set it to "uncertain" if any of these three required fields is illegible, guessed or unknown. When uncertain, \
+explain in "unidentifiable_reason" what a better photo would need to show.
 
-"confidence" is a 0-100 self-assessment of the COMPLETE identification as a whole - country AND denomination AND \
-year AND mint mark (when relevant) together - not just whichever parts happen to be clearly visible. If any \
-required field is not legible, confidence must be well under 40 and status must be "uncertain". Only score 70 or \
-above when every required field is clearly legible with no guessing involved.
+Mint mark is optional for identification. If it cannot be confidently determined, set "mint_mark" to null and \
+explain in "special_notes" that the mint mark is unconfirmed and a clearer close-up may help. Never infer a \
+mint or a confirmed absence of a mint mark from an unreadable area. An unknown mint mark alone must not cause \
+"uncertain" status or low identification confidence. For an identified coin, set "unidentifiable_reason" to null.
 
+"confidence" is a 0-100 self-assessment of the core identification: country, denomination and year together. \
+If any of these three required fields is not legible, confidence must be well under 40 and status must be \
+"uncertain". Only score 70 or above when all three are supported by clear evidence with no guessing. \
+Uncertainty about mint mark, grade or variety should be disclosed separately, not treated as failure to identify \
+the core coin. Do not claim a specific mint issue or mint-dependent premium without supporting evidence.
 "variant" is "ordinary" for a normal circulation strike. Use another value only when the photos themselves show \
 it (for example mirror-like proof fields with frosted design, or legible commemorative text). A commemorative \
 design alone never implies proof, precious metal, bullion, or piedfort. Use "unknown" only when you truly cannot \
@@ -664,18 +666,18 @@ IDENTIFICATION_JSON_SCHEMA = {
         "status": {
             "type": "string",
             "enum": ["identified", "uncertain"],
-            "description": "identified only if country, denomination, year, and mint mark (when relevant) are all supported by legible evidence; uncertain otherwise.",
+            "description": "identified when country, denomination and year are supported by legible evidence; an unknown mint mark alone does not make the coin uncertain.",
         },
         "coin_name": {"type": "string"},
         "country": {"type": "string"},
         "denomination": {"type": "string"},
         "year": {"type": "string", "description": "Exactly one four-digit year read or derived from the coin, or \"Unknown\"."},
-        "mint_mark": {"type": ["string", "null"]},
+        "mint_mark": {"type": ["string", "null"], "description": "Optional: report only a confidently observed mint mark; otherwise null. Null does not establish a no-mint-mark issue. Explain uncertainty in special_notes."},
         "variant": {"type": "string", "enum": COIN_VARIANT_CLASSES},
         "estimated_grade": {"type": "string"},
         "confidence": {
             "type": "integer",
-            "description": "0-100 confidence in the COMPLETE identification (country + denomination + year + mint mark together), not just the clearest individual field. Must be well under 40 if any of those fields is not legible.",
+            "description": "0-100 confidence in country, denomination and year together. Must be well under 40 if any of these three fields is not legible. An unknown mint mark alone must not lower core identification confidence.",
         },
         "description": {"type": "string"},
         "mint_errors": {"type": "array", "items": {"type": "string"}},
