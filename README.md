@@ -1,31 +1,43 @@
 # CoinLens
 
-## Expo Backend URL
+CoinLens is a phone app that identifies a coin from photos of both sides and shows an estimated value. Inside the app it is currently called Obverse. The final name is not chosen yet. See HANDOFF.md section 6.
 
-For local Expo runs, copy `.env.example` to `.env.local` and set the backend URL:
+It has two parts:
 
-```env
-EXPO_PUBLIC_API_BASE_URL=https://YOUR-SERVICE.onrender.com
-```
+- A phone app built with Expo and React Native.
+- A Python Flask server in `server/`. It identifies the coin, finds its price and saves the scan. Sign-in and the database use Supabase.
 
-Then restart Expo with a clean cache:
+## Run the app
 
-```sh
-npx expo start -c
-```
+You need Node.js on a laptop and the Expo Go app on a phone.
 
-For EAS builds, set `EXPO_PUBLIC_API_BASE_URL` in the EAS environment for the build profile. `app.json` also has `expo.extra.apiBaseUrl` as a fallback, but environment variables are preferred so the deployed Flask URL is not hardcoded into source.
+    npm install
+    npx expo start -c
 
-## Render Mock Mode
+The app needs a file named `.env.local` in this folder. Copy `.env.example` to `.env.local` and fill in the three values. HANDOFF.md section 5 explains them. Never put a secret key in this file.
 
-In Render, set `MOCK_MODE=true` for a keyless mock deployment. With mock mode on, the Flask API returns deterministic canned data containing `MOCK RESPONSE FROM RENDER FLASK SERVER` and does not call OpenAI, Numista, PCGS, or SheetDB.
+Then scan the QR code with Expo Go.
 
-## Merged local improvements
+## Run the tests
 
-Sign-up includes password confirmation and show/hide controls. Camera and gallery scans, and listing requests, require a readable Supabase session before making requests. Flask verifies the token and saves identified scans under its authenticated owner.
+The first time, set up Python:
 
-Detailed Stats reads saved scans directly from Supabase under row-level security, with newest-first ordering, pull-to-refresh, a refresh button, and visible loading errors. Unknown estimates are excluded from averages; zero remains a valid value. Results are limited by the configured Supabase response limit. Account statistics, badges, and the leaderboard retain the MVP integration.
+    python3 -m venv .venv
+    source .venv/bin/activate
+    pip install -r server/requirements.txt
 
-For a new database, apply the retained foundation migration `supabase/migrations/20260914000000_profiles_and_scans.sql` before `0001_api_usage_and_leaderboard.sql` and `0002_grant_api_usage_service_role.sql`; the MVP migrations assume profiles and scans already exist. Their filenames do not express this dependency order. No database changes are applied by merging the code.
+Then, every time:
 
-Run `npm test` for JavaScript checks. With `server/requirements.txt` installed and test configuration for `SUPABASE_URL` and `SUPABASE_ANON_KEY`, run `python -B -m unittest discover -s server/tests`. The backend tests mock external services. Verify camera/gallery capture and history refresh on a device before release.
+    npm test
+    SUPABASE_URL=https://test.supabase.co SUPABASE_ANON_KEY=test OPENAI_API_KEY= NUMISTA_API_KEY= python3 -m unittest discover -s server/tests
+
+The values in the second command are made up on purpose, so the tests never touch the real services.
+
+## Read next
+
+- [HANDOFF.md](HANDOFF.md): where the project stands, settings to change now, and the tasks left.
+- [docs/AI_CONTEXT.md](docs/AI_CONTEXT.md): how the system works and the rules it must keep. Give it to an AI coding tool before any change.
+- [docs/SUPABASE.md](docs/SUPABASE.md): the database.
+- [docs/SERVICES.md](docs/SERVICES.md): settings for Render, Expo, OpenAI, Numista, email and Apple.
+- [docs/TEACHING_NOTES.md](docs/TEACHING_NOTES.md): for an instructor or mentor.
+- [docs/history/](docs/history/): older notes and early prototypes. Not current.
