@@ -72,6 +72,8 @@ Set these on the service's Environment page. `server/.env.example` is the starti
 | `LOGIN_CODE_TTL_SECONDS`, `LOGIN_CODE_RESEND_SECONDS`, `LOGIN_CODE_MAX_ATTEMPTS` | No | Defaults 120, 30, 5 |
 | `REVIEW_ACCOUNT_EMAIL`, `REVIEW_LOGIN_CODE` | For store review | This one account accepts the fixed 6-digit code instead of an emailed one. Give both to Apple and Google in the review notes |
 | `SUPPORT_EMAIL` | For store builds | Contact address shown on `/privacy` and `/delete-account` |
+| `ADMOB_PUBLISHER_ID` | For ads | `pub-...` from AdMob. Published at `/app-ads.txt`. See `docs/ADS.md` |
+| `SPONSOR_NAME`, `SPONSOR_TEXT`, `SPONSOR_URL`, `SPONSOR_IMAGE_URL`, `SPONSOR_ENDS` | No | A directly sold banner that replaces AdMob while set. See `docs/ADS.md` |
 
 Render sets `RENDER_GIT_COMMIT` and `RENDER_GIT_BRANCH` itself. The health check reports them.
 

@@ -7,6 +7,7 @@ import Header from "../../components/Header";
 import styles from "../../theme/styles";
 import { isAdminUser } from "../../../authLogic";
 import { fetchSubscriptionStatus, subscribeNow } from "../../api/client";
+import { privacyOptionsRequired, showPrivacyOptions } from "../../ads/ads";
 
 const RECENT_SCANS_LIMIT = 5;
 const PRIVACY_POLICY_URL = Constants.expoConfig?.extra?.privacyPolicyUrl?.trim() || "";
@@ -35,6 +36,7 @@ export default function AccountScreen({ navigate, user, userScans, onSignOut, on
   const [subscribeError, setSubscribeError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [showAdPrivacy, setShowAdPrivacy] = useState(false);
 
   function confirmDeleteAccount() {
     Alert.alert(
@@ -65,6 +67,7 @@ export default function AccountScreen({ navigate, user, userScans, onSignOut, on
       .catch(() => {
         // Non-fatal: the rest of the Account screen still works without it.
       });
+    privacyOptionsRequired().then(required => { if (mounted) setShowAdPrivacy(required); });
     return () => { mounted = false; };
   }, []);
 
@@ -170,6 +173,12 @@ export default function AccountScreen({ navigate, user, userScans, onSignOut, on
         {PRIVACY_POLICY_URL ? (
           <TouchableOpacity style={styles.accountLinkBtn} onPress={() => Linking.openURL(PRIVACY_POLICY_URL)}>
             <Text style={styles.accountLinkText}>Privacy Policy</Text>
+          </TouchableOpacity>
+        ) : null}
+
+        {showAdPrivacy ? (
+          <TouchableOpacity style={styles.accountLinkBtn} onPress={() => showPrivacyOptions().catch(() => {})}>
+            <Text style={styles.accountLinkText}>Ad Privacy Choices</Text>
           </TouchableOpacity>
         ) : null}
 

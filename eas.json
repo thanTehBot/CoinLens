@@ -7,6 +7,9 @@
     "preview": {
       "distribution": "internal",
       "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_ADMOB_TEST_ADS": "true"
+      },
       "android": {
         "buildType": "apk"
       }

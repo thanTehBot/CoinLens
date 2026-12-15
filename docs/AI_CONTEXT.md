@@ -112,6 +112,10 @@ Do not rework the matcher for tidiness. Change it only for a real failing coin, 
 | `GET /api/leaderboard` | Yes | Per user: `user_id`, `display_name`, `scan_count`, `total_value`, `avg_value`, `member_since`, `badge_count` |
 | `GET /api/me` | Yes | Debug helper, not used by the app |
 | `POST /api/generate-ebay-listing` | n/a | Switched off (`ENABLE_EBAY_LISTING=false`) |
+| `GET /api/sponsor` | No | The running direct sponsor or `{"sponsor": null}`. Each call is logged as one impression |
+| `GET /sponsor/click` | No | Logs a click and redirects to `SPONSOR_URL` only, never to an address from the request |
+| `GET /app-ads.txt` | No | AdMob seller line from `ADMOB_PUBLISHER_ID` |
+| `GET /privacy`, `GET /delete-account` | No | Public pages for the store listings |
 
 Leftovers the app no longer calls, to be removed (HANDOFF task 4): `/api/test-scan`, `/api/numista-specs`, `/api/pcgs-value/<n>`, `/api/log-scan`, `/api/scans`.
 
@@ -161,7 +165,8 @@ The Admin screen itself is a leftover: it reads an old spreadsheet service and d
 - `src/screens/scan/ScanScreen.js` is the capture flow. Capture is manual, front then back. The camera uses `zoom={0.3}`; without it coins are too small in the frame to read. Photos are resized to 1280 px on the long edge before upload.
 - Each scan gets an id. A late result from an abandoned scan is ignored, and a double tap on the capture button is blocked. There is no request cancel, so an abandoned scan still finishes on the server and counts toward the limit.
 - Pure logic lives in plain modules with no React Native imports (`scanFlowLogic.js`, `scanErrorLogic.js` and similar) so `node --test` can load them. Put new testable logic there.
-- Home shows the user's last three real scans and, at the bottom, a placeholder "Advertisement" banner with no ad network behind it. Stats reads history from Supabase.
+- Home shows the user's last three real scans. Stats reads history from Supabase. Both end with `src/components/AdBanner.js`.
+- Ads (`docs/ADS.md`): `AdBanner` shows a direct sponsor from the server's `GET /api/sponsor` if one is running, otherwise an AdMob banner (non-personalized, capped at PG), otherwise nothing. The choice is `chooseBanner` in `adsLogic.js`. `src/ads/ads.js` loads the native SDK only outside Expo Go, so Expo Go never shows ads. Development builds always use Google's test ad unit. Never put ads on the scan screen.
 - Badges and Leaderboard support pull to refresh. The leaderboard also refreshes every 15 seconds without showing the spinner. Both ignore a response that arrives after a newer request was started.
 - The server address comes from `EXPO_PUBLIC_API_BASE_URL`. If it is missing the app falls back to `http://localhost:5000`, which only works in a simulator.
 
@@ -214,7 +219,6 @@ As of `e1b9719`. `HANDOFF.md` section 6 has the tasks and prompts.
 - No account deletion, password reset or change of display name.
 - No privacy or support page.
 - Guest mode is a camera preview only. Whether to keep it is an open decision (`HANDOFF.md` task 4).
-- The Home screen has a placeholder ad banner and no ads.
 - Photo upload sends one picture, so most coins are rejected by the gate.
 - `remaining_today` is returned by the server but not shown.
 - The Numista catalog number is returned by the server but not shown or stored.

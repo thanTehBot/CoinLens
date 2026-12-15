@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 
 import requests
 from dotenv import load_dotenv
-from flask import Flask, Response, g, jsonify, render_template, request
+from flask import Flask, Response, g, jsonify, redirect, render_template, request
 from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
@@ -102,6 +102,20 @@ REVIEW_LOGIN_CODE = os.environ.get("REVIEW_LOGIN_CODE", "").strip()
 
 # Shown on the public /privacy and /delete-account pages.
 SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "").strip()
+
+# A directly sold banner sponsor (docs/ADS.md). While set, it replaces AdMob
+# in every banner slot. SPONSOR_ENDS (YYYY-MM-DD, UTC, inclusive) turns it
+# off automatically when the paid period is over.
+SPONSOR_NAME = os.environ.get("SPONSOR_NAME", "").strip()
+SPONSOR_TEXT = os.environ.get("SPONSOR_TEXT", "").strip()
+SPONSOR_URL = os.environ.get("SPONSOR_URL", "").strip()
+SPONSOR_IMAGE_URL = os.environ.get("SPONSOR_IMAGE_URL", "").strip()
+SPONSOR_ENDS = os.environ.get("SPONSOR_ENDS", "").strip()
+
+# AdMob publisher id (pub-...), published at /app-ads.txt so AdMob can verify
+# this server's domain - the "developer website" in the store listings -
+# owns the app.
+ADMOB_PUBLISHER_ID = os.environ.get("ADMOB_PUBLISHER_ID", "").strip()
 
 # V1: eBay listing generation is disabled by default (not part of the V1
 # scope). The implementation is kept intact behind this flag so it can be
@@ -2977,6 +2991,67 @@ def privacy_policy():
 @app.route("/delete-account", methods=["GET"])
 def delete_account_info():
     return render_template("delete_account.html", support_email=SUPPORT_EMAIL)
+
+
+@app.route("/app-ads.txt", methods=["GET"])
+def app_ads_txt():
+    # f08c47fec0942fa0 is Google's fixed certification authority id.
+    body = f"google.com, {ADMOB_PUBLISHER_ID}, DIRECT, f08c47fec0942fa0\n" if re.fullmatch(r"pub-\d+", ADMOB_PUBLISHER_ID) else ""
+    return Response(body, mimetype="text/plain")
+
+
+# ---------------------------------------------------------------------------
+# Direct sponsor banner (no auth). Each fetch is one impression and each
+# /sponsor/click is one click; both are logged so the totals can be counted
+# from the Render logs and reported to the sponsor.
+# ---------------------------------------------------------------------------
+
+def active_sponsor(today=None):
+    """Pure: the configured sponsor, or None when it is incomplete, unsafe or
+    past SPONSOR_ENDS."""
+    if not SPONSOR_NAME or not SPONSOR_URL.startswith("https://"):
+        return None
+    if not SPONSOR_TEXT and not SPONSOR_IMAGE_URL.startswith("https://"):
+        return None
+    if SPONSOR_ENDS:
+        try:
+            ends = datetime.strptime(SPONSOR_ENDS, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+        if (today or datetime.now(timezone.utc).date()) > ends:
+            return None
+    return {
+        "name": SPONSOR_NAME,
+        "text": SPONSOR_TEXT,
+        "image_url": SPONSOR_IMAGE_URL if SPONSOR_IMAGE_URL.startswith("https://") else None,
+    }
+
+
+def _public_url_root():
+    # Render terminates TLS in front of gunicorn, so the request itself looks
+    # like plain http; the forwarded header has the scheme the phone used.
+    scheme = request.headers.get("X-Forwarded-Proto", request.scheme).split(",")[0].strip()
+    return f"{scheme}://{request.host}/"
+
+
+@app.route("/api/sponsor", methods=["GET"])
+def sponsor():
+    current = active_sponsor()
+    if not current:
+        return jsonify({"sponsor": None})
+    app.logger.info("[sponsor] impression name=%r", current["name"])
+    return jsonify({"sponsor": {**current, "click_url": _public_url_root() + "sponsor/click"}})
+
+
+@app.route("/sponsor/click", methods=["GET"])
+def sponsor_click():
+    # Only ever redirects to the configured sponsor URL - never to an address
+    # taken from the request, which would make this an open redirect.
+    current = active_sponsor()
+    if not current:
+        return redirect(_public_url_root() + "privacy", code=302)
+    app.logger.info("[sponsor] click name=%r", current["name"])
+    return redirect(SPONSOR_URL, code=302)
 
 
 if __name__ == "__main__":

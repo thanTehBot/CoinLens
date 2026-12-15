@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
   recentName: { fontSize: 16, fontWeight: "700", color: GOLD },
   recentDetail: { fontSize: 13, color: "rgba(255,215,0,0.5)", marginTop: 2 },
 
-  // Ad banner - reserved space only, no ad network wired up yet.
+  // Ad banner (src/components/AdBanner.js) - AdMob or a direct sponsor.
   adBanner: {
     minHeight: 50,
     borderTopWidth: 1,
@@ -294,14 +294,32 @@ const styles = StyleSheet.create({
     backgroundColor: "#0a0a0a",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 10,
   },
-  adBannerText: {
-    fontSize: 11,
+  adBannerLabel: {
+    alignSelf: "flex-start",
+    marginLeft: 12,
+    marginTop: 4,
+    fontSize: 9,
     fontWeight: "600",
-    color: "rgba(255,215,0,0.35)",
+    color: "rgba(255,215,0,0.45)",
     letterSpacing: 1,
     textTransform: "uppercase",
+  },
+  sponsorText: {
+    fontSize: 13,
+    color: "#d0d0d0",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    textAlign: "center",
+  },
+  sponsorName: {
+    fontWeight: "700",
+    color: "#FFD700",
+  },
+  sponsorImage: {
+    width: 320,
+    height: 50,
+    marginBottom: 4,
   },
 
   // Shared
