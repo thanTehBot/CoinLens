@@ -108,7 +108,7 @@ Good to know:
 - Pushing a change inside the `server/` folder to `main` redeploys the server on Render. Other changes (the app, the docs) do not, so `git_commit` in the health check can be older than the newest commit on GitHub. That is normal.
 - The free Render server sleeps after 15 minutes without use and takes about a minute to wake. The first scan after a break is slow.
 - After changing `.env.local`, restart Expo with `-c`.
-- For a good scan: coin flat on a dark surface, no fingers on it, no glare, and use Take Photo for both sides. Uploading a single photo usually fails (task 5).
+- For a good scan: coin flat on a dark surface, no fingers on it, no glare, and use a photo of both sides, taken or uploaded.
 - Do not remove `zoom={0.3}` from the camera view in the scan screen. Without it coins are too small to read.
 - The database setup files are in `supabase/migrations/`. If you ever rebuild the database, run them in this order: `20260914000000_profiles_and_scans.sql`, `0001_api_usage_and_leaderboard.sql`, `0002_grant_api_usage_service_role.sql`, `0003_tighten_privileges.sql`. Then run `supabase/verify.sql`.
 - Every Render setting and environment variable is listed in `docs/SERVICES.md`.
@@ -221,22 +221,21 @@ If you would rather keep an Admin screen, rebuild it on real Supabase data throu
 
 ### Task 5. Photo upload
 
-**Why:** a single uploaded photo cannot pass, because most coins have the date on one side and the value on the other. Right now the upload option fails for most coins.
+**Done:** upload asks for a front and a back photo and sends both. The scan cannot start with only one side. What is left is the retake hints.
+
+**Why:** when a scan is rejected, the app shows general tips instead of saying what to retake.
 
 ```text
-Make photo upload work with two photos, and tell the user what to retake when a scan is rejected.
-
-Upload (the scan screen and scanFlowLogic.js): let the user pick two photos, front then back (expo-image-picker: allowsMultipleSelection true, selectionLimit 2). Send the second one as back_image. The server already accepts it. Update the label to say "Pick a photo of each side". Update the existing test that expects a single photo.
+Tell the user what to retake when a scan is rejected.
 
 Retake hints (scanErrorLogic.js and the scan screen): the server response for a rejected scan includes identification.rejection with a stage and reasons. Use it to show one specific hint:
 - the year failed: "Make the date sharp and readable"
 - the value failed: "Show the face-value text"
-- only one photo was sent: "This photo shows one side. Add the other side."
 
 Never loosen the server check. Add tests for the hint logic.
 ```
 
-**Done when:** uploading the front and back of a US cent identifies it, and uploading one side shows the hint about the other side.
+**Done when:** a scan rejected for an unreadable year or value shows the matching hint.
 
 ### Task 6. Sign-up email
 

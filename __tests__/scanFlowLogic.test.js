@@ -81,8 +81,17 @@ test('back capture without a front and empty captures are rejected', () => {
   assert.throws(() => recordCapture(createScanImages(1), 'side', 'x'), /Unknown capture stage/);
 });
 
-test('gallery scans submit only the chosen photo', () => {
-  const images = recordCapture(createScanImages(4), 'front', 'upload');
-  assert.deepEqual(buildIdentifyArgs(images, 'gallery'), ['upload', null, 'gallery']);
+test('gallery scans submit both chosen photos', () => {
+  const images = completedScan(4, 'front-upload', 'back-upload');
+  assert.deepEqual(buildIdentifyArgs(images, 'gallery'), ['front-upload', 'back-upload', 'gallery']);
+});
+
+test('a gallery scan with only one side is never submitted', () => {
+  const frontOnly = recordCapture(createScanImages(4), 'front', 'front-upload');
+  assert.equal(buildIdentifyArgs(frontOnly, 'gallery'), null);
   assert.equal(buildIdentifyArgs(createScanImages(5), 'gallery'), null);
+});
+
+test('an unknown source is never submitted', () => {
+  assert.equal(buildIdentifyArgs(completedScan(1, 'front', 'back'), 'other'), null);
 });

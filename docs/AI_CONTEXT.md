@@ -156,9 +156,9 @@ The Admin screen itself is a leftover: it reads an old spreadsheet service and d
 - The app is called Obverse in `app.json`, `package.json` and its on-screen text. The repo is still called CoinLens. Neither name is final (`HANDOFF.md` section 6).
 - `App.js` wraps `src/Root.js` in `src/ErrorBoundary.js`. If a screen throws while rendering, the app shows "Something Went Wrong" with a Try Again button instead of a blank screen. `Root.js` holds the session and switches screens with a simple state value. There is no navigation library. If the sign-out call to Supabase throws, the error is caught and the app still goes back to Home.
 - Screens: Auth, Home, Scan, Badges, Leaderboard, Account, Stats, Admin.
-- Guest mode: "Use as Guest" on the Auth screen opens the scan screen with `isGuest`. A guest can take both photos, or pick one to upload. Just before the identify call, the app shows "Sign In to See Results" instead of calling the server, so a guest never reaches the server. "Back to Home" from there returns to the sign-in screen.
+- Guest mode: "Use as Guest" on the Auth screen opens the scan screen with `isGuest`. A guest can take both photos, or pick both to upload. Just before the identify call, the app shows "Sign In to See Results" instead of calling the server, so a guest never reaches the server. "Back to Home" from there returns to the sign-in screen.
 - `src/api/supabase.js` creates the Supabase client (session kept in AsyncStorage). `src/api/client.js` calls the server and attaches the token; it refuses to send a scan when there is no session. `src/api/scans.js` reads own scans and the leaderboard. `src/api/imagePrep.js` shrinks photos.
-- `src/screens/scan/ScanScreen.js` is the capture flow. Capture is manual, front then back. The camera uses `zoom={0.3}`; without it coins are too small in the frame to read. Photos are resized to 1280 px on the long edge before upload.
+- `src/screens/scan/ScanScreen.js` is the capture flow. Capture is manual, front then back. Upload also needs a front and a back photo, and the scan cannot start until both are chosen. The camera uses `zoom={0.3}`; without it coins are too small in the frame to read. Photos are resized to 1280 px on the long edge before upload.
 - Each scan gets an id. A late result from an abandoned scan is ignored, and a double tap on the capture button is blocked. There is no request cancel, so an abandoned scan still finishes on the server and counts toward the limit.
 - Pure logic lives in plain modules with no React Native imports (`scanFlowLogic.js`, `scanErrorLogic.js` and similar) so `node --test` can load them. Put new testable logic there.
 - Home shows the user's last three real scans and, at the bottom, a placeholder "Advertisement" banner with no ad network behind it. Stats reads history from Supabase.
@@ -215,7 +215,6 @@ As of `e1b9719`. `HANDOFF.md` section 6 has the tasks and prompts.
 - No privacy or support page.
 - Guest mode is a camera preview only. Whether to keep it is an open decision (`HANDOFF.md` task 4).
 - The Home screen has a placeholder ad banner and no ads.
-- Photo upload sends one picture, so most coins are rejected by the gate.
 - `remaining_today` is returned by the server but not shown.
 - The Numista catalog number is returned by the server but not shown or stored.
 - Reads of a user's scans are not paged. Badge counts could go wrong past about 1,000 scans per user.
