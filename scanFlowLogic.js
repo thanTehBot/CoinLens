@@ -41,13 +41,8 @@ function retakeStage(images, stage) {
 // Returns the exact identifyCoin(front, back, source) arguments for the
 // current images, or null when the scan isn't complete for that source.
 function buildIdentifyArgs(images, source) {
-  if (source === 'camera') {
-    return images.front && images.back ? [images.front, images.back, 'camera'] : null;
-  }
-  if (source === 'gallery') {
-    return images.front ? [images.front, null, 'gallery'] : null;
-  }
-  return null;
+  if (source !== 'camera' && source !== 'gallery') return null;
+  return images.front && images.back ? [images.front, images.back, source] : null;
 }
 
 function isCurrentScan(activeScanId, scanId) {
