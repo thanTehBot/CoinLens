@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import AdBanner from "../../components/AdBanner";
 import GoldCoin from "../../components/GoldCoin";
 import Header from "../../components/Header";
 import styles from "../../theme/styles";
@@ -117,6 +118,7 @@ export default function StatsScreen({ navigate }) {
           </>
         )}
       </ScrollView>
+      <AdBanner />
     </SafeAreaView>
   );
 }

@@ -1,5 +1,6 @@
 import { ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import AdBanner from "../../components/AdBanner";
 import GoldCoin from "../../components/GoldCoin";
 import Header from "../../components/Header";
 import styles from "../../theme/styles";
@@ -48,10 +49,7 @@ export default function HomeScreen({ navigate, userScans }) {
         ))}
       </ScrollView>
 
-      {/* Reserved banner ad space - placeholder only, no ad network wired up. */}
-      <View style={styles.adBanner}>
-        <Text style={styles.adBannerText}>Advertisement</Text>
-      </View>
+      <AdBanner />
     </SafeAreaView>
   );
 }

@@ -54,7 +54,7 @@ EARN BADGES & COMPETE
 • See how you rank on the collector leaderboard
 
 PRIVATE BY DESIGN
-• No ads and no tracking
+• No tracking across other apps; ads are non-personalized
 • Photos are used only to identify your coin and are never stored
 • Delete your account and all your data at any time from the app
 
@@ -82,7 +82,7 @@ Before submitting:
 
 ## Apple App Privacy (nutrition label)
 
-Data Used to Track You: **None**.
+Data Used to Track You: **None**. Ads are requested as non-personalized and the app never asks for tracking permission (no ATT prompt), so nothing counts as tracking.
 
 Data Linked to You (all for **App Functionality**; Product Interaction is also used for **Analytics** if you count the daily-limit records that way):
 
@@ -95,13 +95,23 @@ Data Linked to You (all for **App Functionality**; Product Interaction is also u
 | Identifiers → User ID | Account ID |
 | Usage Data → Product Interaction | Scan attempt counts (daily limit) |
 
-Not collected: location, contacts, health, financial info, browsing history, diagnostics SDKs, advertising data.
+Data Not Linked to You, added by the Google Mobile Ads SDK (purposes: **Third-Party Advertising**, **Analytics**). Check these against Google's current list before submitting: https://developers.google.com/admob/ios/privacy/data-disclosure
+
+| Apple category | What it is |
+|---|---|
+| Location → Coarse Location | Approximate location from the IP address |
+| Identifiers → Device ID | Advertising and vendor identifiers |
+| Usage Data → Product Interaction, Advertising Data | Ad views and taps |
+| Diagnostics → Crash Data, Performance Data, Other Diagnostic Data | Ad SDK health |
+
+Not collected: precise location, contacts, health, financial info, browsing history.
 
 Export compliance: already answered in app.json (`usesNonExemptEncryption: false`).
 
 ## Google Play Data safety
 
-- Does the app collect or share user data? **Yes, collects.** Shared with third parties: **No.** Service providers that process data for you don't count as sharing.
+- Does the app collect or share user data? **Yes**, both. The Google Mobile Ads SDK shares data with Google for advertising. Follow Google's guide for the AdMob rows: https://developers.google.com/admob/android/privacy/play-data-disclosure
+- Contains ads (Play Console → App content → Ads): **Yes**
 - Is all data encrypted in transit? **Yes**
 - Can users request deletion? **Yes** (in app, plus the deletion URL)
 
@@ -113,11 +123,15 @@ Export compliance: already answered in app.json (`usesNonExemptEncryption: false
 | Photos and videos → Photos | Yes, processed ephemerally | Required to scan | App functionality |
 | App activity → Other user-generated content | Yes | Required | App functionality |
 | App activity → App interactions | Yes | Required | App functionality (fraud prevention / limits) |
+| Location → Approximate location | Yes, collected and shared (AdMob) | Required | Advertising, Analytics, Fraud prevention |
+| Device or other IDs | Yes, collected and shared (AdMob) | Required | Advertising, Analytics, Fraud prevention |
+| App info and performance → Crash logs, Diagnostics | Yes, collected and shared (AdMob) | Required | Analytics, Fraud prevention |
 
 ## Ratings questionnaires
 
 Answer **No** to all questions about violence, sexual content, profanity, drugs, gambling and similar.
 User interaction: users can see each other's display names on the leaderboard. There is no chat and no user-to-user messaging.
+Advertising: **Yes**, wherever a questionnaire asks. Ads are capped at the PG content rating in code.
 Expected result: **4+** (Apple), **Everyone** (IARC).
 
 Target audience (Play): 13+. Choosing under-13 audiences triggers the Families policy.

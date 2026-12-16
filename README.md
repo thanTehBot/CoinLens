@@ -39,5 +39,6 @@ The values in the second command are made up on purpose, so the tests never touc
 - [docs/AI_CONTEXT.md](docs/AI_CONTEXT.md): how the system works and the rules it must keep. Give it to an AI coding tool before any change.
 - [docs/SUPABASE.md](docs/SUPABASE.md): the database.
 - [docs/SERVICES.md](docs/SERVICES.md): settings for Render, Expo, OpenAI, Numista, email and Apple.
+- [docs/ADS.md](docs/ADS.md): banner ads, setting up AdMob, and selling the banner to a sponsor.
 - [docs/TEACHING_NOTES.md](docs/TEACHING_NOTES.md): for an instructor or mentor.
 - [docs/history/](docs/history/): older notes and early prototypes. Not current.
