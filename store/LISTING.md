@@ -66,18 +66,17 @@ Values are estimates for reference only and are not professional appraisals.
 
 Paste into App Store Connect → App Review Information → Notes, and Play Console → App content → App access.
 
-> Sign-in requires an emailed 6-digit code. Please use this review account, which accepts a fixed code instead:
+> Please sign in with this review account (its email address is already confirmed):
 >
-> Email: REVIEW_ACCOUNT_EMAIL
-> Password: (the account's password)
-> Sign-in code: REVIEW_LOGIN_CODE
+> Email: (the review account's email)
+> Password: (the review account's password)
 >
 > To test identification, tap Scan and photograph any coin, or choose a coin photo from the library.
 > Account deletion: Account → Delete Account.
 
 Before submitting:
-1. Create that account in the app (sign up normally).
-2. On Render, set `REVIEW_ACCOUNT_EMAIL` and `REVIEW_LOGIN_CODE` to match, then redeploy.
+1. Create that account in the app with an address you can open, and tap the confirmation link.
+2. Sign in once to check it works.
 3. Replace the placeholders above with the real values.
 
 ## Apple App Privacy (nutrition label)

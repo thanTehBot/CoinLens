@@ -18,7 +18,8 @@ Run the migration files by hand in the SQL editor, in this order. The file names
 3. `0002_grant_api_usage_service_role.sql`
 4. `0003_tighten_privileges.sql`
 5. `0003_add_subscription_to_profiles.sql` (adds `profiles.subscribed_until` for the trial and paywall)
-6. `0004_login_codes.sql` (sign-in codes: the `login_codes` and `verified_sessions` tables)
+6. `0004_login_codes.sql` (an emailed code on every sign-in, since replaced)
+7. `0005_remove_login_codes.sql` (removes what 0004 added and restores the simpler read rules; email is now confirmed once at sign-up by Supabase)
 
 Then run `supabase/verify.sql`. It is one read-only query that returns a table of checks. Every check should say PASS. The last two rows are INFO, for you to read.
 
@@ -33,7 +34,7 @@ On an existing project, run `verify.sql` first to see where things stand, then `
 3. **Authentication, Sign In / Providers.** Email on. Anonymous sign-ins off, because the daily limit is per account. Leave the default rate limits as they are.
 4. **Confirm email.** On for anything public. That requires custom SMTP (see `docs/SERVICES.md`), because Supabase's built-in mailer only sends to the project's own team members, two messages an hour. With confirmation on and no session returned, the app tells the user to check their email.
 5. **Data API.** The `public` schema must be exposed to the Data API. That is the default.
-6. Run the six migration files, then `verify.sql`.
+6. Run the seven migration files, then `verify.sql`.
 7. Copy the keys:
 
 | Key | Goes in | Never in |

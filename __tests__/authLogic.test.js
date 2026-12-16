@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isAdminUser, mapSupabaseUser, mergeProfileRole, friendlyAuthError } = require('../authLogic');
+const { isAdminUser, mapSupabaseUser, mergeProfileRole, friendlyAuthError, newPasswordError, EMAIL_NOT_CONFIRMED_MESSAGE } = require('../authLogic');
 
 test('recognizes admin users only by role', () => {
   assert.equal(isAdminUser({ role: 'admin' }), true);
@@ -79,4 +79,27 @@ test('isValidEmail rejects malformed addresses', () => {
 
 test('friendlyAuthError maps Supabase invalid-email errors', () => {
   assert.equal(friendlyAuthError({ message: 'Email address "x@y" is invalid' }), 'Enter a valid email address.');
+});
+
+test('newPasswordError accepts a matching password of a valid length', () => {
+  assert.equal(newPasswordError('secret1', 'secret1'), '');
+  assert.equal(newPasswordError('x'.repeat(72), 'x'.repeat(72)), '');
+});
+
+test('newPasswordError matches the server length limits', () => {
+  assert.match(newPasswordError('12345', '12345'), /at least 6/);
+  assert.match(newPasswordError('x'.repeat(73), 'x'.repeat(73)), /72 characters or fewer/);
+});
+
+test('newPasswordError requires a matching confirmation', () => {
+  assert.match(newPasswordError('secret1', ''), /confirm/);
+  assert.equal(newPasswordError('secret1', 'secret2'), 'Passwords do not match.');
+});
+
+test('friendlyAuthError explains an unconfirmed email', () => {
+  assert.equal(friendlyAuthError({ message: 'Email not confirmed' }), EMAIL_NOT_CONFIRMED_MESSAGE);
+});
+
+test('friendlyAuthError explains a wrong or expired reset code', () => {
+  assert.equal(friendlyAuthError({ message: 'Token has expired or is invalid' }), 'That code is wrong or has expired. Request a new one.');
 });

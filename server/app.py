@@ -3,9 +3,7 @@ import re
 import base64
 import binascii
 import hashlib
-import hmac
 import json
-import secrets
 import logging
 import time
 from datetime import datetime, timedelta, timezone
@@ -17,10 +15,8 @@ from flask import Flask, Response, g, jsonify, redirect, render_template, reques
 from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
-import auth as auth_module
-import mailer
 import supabase_admin
-from auth import require_auth, require_auth_unverified
+from auth import require_auth
 from require_user import require_user
 from badges import evaluate_badges
 from supabase_admin import (
@@ -35,11 +31,6 @@ from supabase_admin import (
     set_subscription_until,
     fetch_leaderboard_rows,
     delete_auth_user,
-    fetch_login_code,
-    save_login_code,
-    claim_login_code_attempt,
-    delete_login_code,
-    mark_session_verified,
     SupabaseAdminError,
 )
 from mock_openai import (
@@ -90,15 +81,6 @@ SUBSCRIPTION_PRICE_USD = float(os.environ.get("SUBSCRIPTION_PRICE_USD", "5"))
 # builds must run with it off until real App Store / Play billing replaces
 # the mock - a button that unlocks a paid tier without paying is rejected.
 PAYWALL_ENABLED = os.environ.get("PAYWALL_ENABLED", "true").lower() == "true"
-
-# Emailed 6-digit code required after every password sign-in.
-LOGIN_CODE_TTL_SECONDS = int(os.environ.get("LOGIN_CODE_TTL_SECONDS", "120"))
-LOGIN_CODE_RESEND_SECONDS = int(os.environ.get("LOGIN_CODE_RESEND_SECONDS", "30"))
-LOGIN_CODE_MAX_ATTEMPTS = int(os.environ.get("LOGIN_CODE_MAX_ATTEMPTS", "5"))
-# App Store / Play reviewers can't read the inbox: this one account gets
-# REVIEW_LOGIN_CODE instead of an emailed code. Leave either empty to disable.
-REVIEW_ACCOUNT_EMAIL = os.environ.get("REVIEW_ACCOUNT_EMAIL", "").strip().lower()
-REVIEW_LOGIN_CODE = os.environ.get("REVIEW_LOGIN_CODE", "").strip()
 
 # Shown on the public /privacy and /delete-account pages.
 SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "").strip()
@@ -2712,140 +2694,6 @@ def subscribe():
     return jsonify(build_access_status(updated))
 
 
-def _hash_login_code(session_id, code):
-    return hashlib.sha256(f"{session_id}:{code}".encode("utf-8")).hexdigest()
-
-
-def _seconds_until(moment, now):
-    return max(0, int((moment - now).total_seconds() + 0.999))
-
-
-def _is_review_account(email):
-    return bool(
-        REVIEW_ACCOUNT_EMAIL
-        and re.fullmatch(r"\d{6}", REVIEW_LOGIN_CODE)
-        and str(email or "").strip().lower() == REVIEW_ACCOUNT_EMAIL
-    )
-
-
-@app.route("/api/login-code/send", methods=["POST"])
-@require_auth_unverified
-def send_login_code():
-    """Emails a fresh 6-digit code for the caller's current session, unless
-    the session is already verified or a code went out too recently. Always
-    returns the remaining lifetime so the client can show a countdown."""
-    if not auth_module.REQUIRE_LOGIN_CODE:
-        return jsonify({"verified": True})
-    if not g.session_id or not g.user_email:
-        return error_response(CoinLensError("auth_invalid", "Your session is missing details. Sign in again.", 401))
-
-    try:
-        if auth_module.session_verified(g.session_id, g.user_id):
-            return jsonify({"verified": True})
-        existing = fetch_login_code(g.session_id)
-    except SupabaseAdminError as error:
-        app.logger.error("login code lookup failed for user_id=%s: %s", g.user_id, error)
-        return error_response(CoinLensError("login_code_failed", "Could not send your code. Try again shortly.", 503))
-
-    now = datetime.now(timezone.utc)
-    if existing:
-        sent_at = _parse_utc_datetime(existing.get("sent_at"))
-        expires_at = _parse_utc_datetime(existing.get("expires_at"))
-        resend_at = sent_at + timedelta(seconds=LOGIN_CODE_RESEND_SECONDS) if sent_at else now
-        if expires_at and expires_at > now and resend_at > now:
-            return jsonify({
-                "verified": False,
-                "sent": False,
-                "expires_in_seconds": _seconds_until(expires_at, now),
-                "resend_in_seconds": _seconds_until(resend_at, now),
-            })
-
-    review_account = _is_review_account(g.user_email)
-    if not review_account and not mailer.is_configured():
-        app.logger.error("login code requested but SMTP is not configured")
-        return error_response(CoinLensError("email_unconfigured", "Sign-in codes can't be emailed right now. Try again later.", 503))
-
-    code = REVIEW_LOGIN_CODE if review_account else f"{secrets.randbelow(1_000_000):06d}"
-    expires_at = now + timedelta(seconds=LOGIN_CODE_TTL_SECONDS)
-    minutes = LOGIN_CODE_TTL_SECONDS // 60
-    lifetime = f"{minutes} minute{'s' if minutes != 1 else ''}" if LOGIN_CODE_TTL_SECONDS % 60 == 0 else f"{LOGIN_CODE_TTL_SECONDS} seconds"
-    try:
-        save_login_code(g.session_id, g.user_id, _hash_login_code(g.session_id, code), expires_at.isoformat(), now.isoformat())
-        if not review_account:
-            mailer.send_email(
-                g.user_email,
-                f"Your Obverse sign-in code: {code}",
-                f"Your Obverse sign-in code is {code}\n\nIt expires in {lifetime}. "
-                "If you didn't try to sign in, change your password - someone may know it.",
-            )
-    except SupabaseAdminError as error:
-        app.logger.error("login code save failed for user_id=%s: %s", g.user_id, error)
-        return error_response(CoinLensError("login_code_failed", "Could not send your code. Try again shortly.", 503))
-    except mailer.MailerError as error:
-        app.logger.error("login code email failed for user_id=%s: %s", g.user_id, error)
-        return error_response(CoinLensError("login_code_failed", "Could not email your code. Try again shortly.", 503))
-
-    app.logger.info("[login-code] sent for user_id=%s", g.user_id)
-    return jsonify({
-        "verified": False,
-        "sent": True,
-        "expires_in_seconds": LOGIN_CODE_TTL_SECONDS,
-        "resend_in_seconds": LOGIN_CODE_RESEND_SECONDS,
-    })
-
-
-@app.route("/api/login-code/verify", methods=["POST"])
-@require_auth_unverified
-def verify_login_code():
-    if not auth_module.REQUIRE_LOGIN_CODE:
-        return jsonify({"verified": True})
-    if not g.session_id:
-        return error_response(CoinLensError("auth_invalid", "Your session is missing details. Sign in again.", 401))
-
-    code = str((request.get_json(force=True, silent=True) or {}).get("code") or "").strip()
-    if not re.fullmatch(r"\d{6}", code):
-        return error_response(CoinLensError("code_invalid", "Enter the 6-digit code from your email.", 400))
-
-    try:
-        existing = fetch_login_code(g.session_id)
-    except SupabaseAdminError as error:
-        app.logger.error("login code lookup failed for user_id=%s: %s", g.user_id, error)
-        return error_response(CoinLensError("login_code_failed", "Could not check your code. Try again shortly.", 503))
-
-    now = datetime.now(timezone.utc)
-    expires_at = _parse_utc_datetime((existing or {}).get("expires_at"))
-    if not existing or existing.get("user_id") != g.user_id or not expires_at or expires_at <= now:
-        return error_response(CoinLensError("code_expired", "That code has expired. Request a new one.", 400))
-
-    attempts = int(existing.get("attempts") or 0)
-    if attempts >= LOGIN_CODE_MAX_ATTEMPTS:
-        return error_response(CoinLensError("code_attempts_exceeded", "Too many incorrect tries. Request a new code.", 429))
-
-    try:
-        if not claim_login_code_attempt(g.session_id, attempts):
-            return error_response(CoinLensError("code_busy", "Still checking your last try. Try again.", 409))
-        if not hmac.compare_digest(existing.get("code_hash") or "", _hash_login_code(g.session_id, code)):
-            remaining = LOGIN_CODE_MAX_ATTEMPTS - (attempts + 1)
-            if remaining <= 0:
-                return error_response(CoinLensError("code_attempts_exceeded", "Too many incorrect tries. Request a new code.", 429))
-            return error_response(CoinLensError(
-                "code_invalid",
-                f"That code is incorrect. {remaining} tr{'y' if remaining == 1 else 'ies'} left.",
-                400,
-                {"attempts_remaining": remaining},
-            ))
-
-        mark_session_verified(g.session_id, g.user_id)
-        delete_login_code(g.session_id)
-    except SupabaseAdminError as error:
-        app.logger.error("login code verify failed for user_id=%s: %s", g.user_id, error)
-        return error_response(CoinLensError("login_code_failed", "Could not check your code. Try again shortly.", 503))
-
-    auth_module.remember_verified_session(g.session_id, g.user_id)
-    app.logger.info("[login-code] verified user_id=%s", g.user_id)
-    return jsonify({"verified": True})
-
-
 @app.route("/api/account", methods=["DELETE"])
 @require_auth
 def delete_account():
@@ -2986,6 +2834,13 @@ def get_scans():
 @app.route("/privacy", methods=["GET"])
 def privacy_policy():
     return render_template("privacy.html", support_email=SUPPORT_EMAIL)
+
+
+@app.route("/confirmed", methods=["GET"])
+def email_confirmed():
+    # Where Supabase's sign-up confirmation link lands (its Site URL). The
+    # address is already confirmed by then; this page only says so.
+    return render_template("confirmed.html")
 
 
 @app.route("/delete-account", methods=["GET"])

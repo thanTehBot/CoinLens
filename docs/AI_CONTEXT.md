@@ -116,6 +116,7 @@ Do not rework the matcher for tidiness. Change it only for a real failing coin, 
 | `GET /sponsor/click` | No | Logs a click and redirects to `SPONSOR_URL` only, never to an address from the request |
 | `GET /app-ads.txt` | No | AdMob seller line from `ADMOB_PUBLISHER_ID` |
 | `GET /privacy`, `GET /delete-account` | No | Public pages for the store listings |
+| `GET /confirmed` | No | Where Supabase's sign-up confirmation link lands (the Site URL). Says the email is confirmed |
 
 Leftovers the app no longer calls, to be removed (HANDOFF task 4): `/api/test-scan`, `/api/numista-specs`, `/api/pcgs-value/<n>`, `/api/log-scan`, `/api/scans`.
 

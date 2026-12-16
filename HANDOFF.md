@@ -244,15 +244,11 @@ Never loosen the server check. Add tests for the hint logic.
 
 1. An adult creates an email address for the app and a free account at a mail service that offers SMTP. SMTP is the standard way for one service to send email through another. Brevo's free plan worked in a test on another project. Verify the sender address there and create an SMTP key.
 2. In Supabase, open Authentication, Emails, SMTP Settings and turn on custom SMTP. For Brevo: host `smtp-relay.brevo.com`, port `587`, username is the Brevo SMTP login, password is the SMTP key, sender is the verified address.
-3. Add the landing page with this prompt:
-
-```text
-Add GET /confirmed to the Flask server. No sign-in needed. It returns a small HTML page that says the email is confirmed and to go back to the app and sign in. Add a test that it returns 200 as HTML.
-```
-
-4. In Supabase, open Authentication, URL Configuration and set Site URL to `https://<your Render address>/confirmed`.
+3. The landing page `GET /confirmed` is built. It also explains an expired or already-used link.
+4. In Supabase, open Authentication, URL Configuration. Set Site URL to `https://<your Render address>/confirmed`, and add the same address under Redirect URLs (the app asks Supabase to send users there).
 5. In Supabase, open the Email provider settings and turn "Confirm email" on.
-6. Test with an address that has never signed up and does not belong to a member of the Supabase project.
+6. In Authentication, Emails, Templates, change **Reset Password** so the email shows `{{ .Token }}` (see `docs/SERVICES.md`). Forgot password in the app asks for that code.
+7. Test with an address that has never signed up and does not belong to a member of the Supabase project. Then test Forgot password.
 
 If no email arrives, look at Logs, Auth in Supabase and at the mail service's own log. Supabase limits a new SMTP setup to 30 emails an hour; raise that under Authentication, Rate Limits if you need more. Accounts made while confirmation was off were confirmed automatically and keep working. `docs/SERVICES.md` has more, including what to do once you own a domain.
 
@@ -320,7 +316,6 @@ Then test by hand on the TestFlight build:
 
 ### Worth doing later
 
-- Password reset.
 - Treat "dime" and "10 cents" as the same value, so more US coins get a price. In testing, a dime only matched because of its year.
 - Show how many scans are left today. The server already returns `remaining_today`.
 - Show only a simple "ok" on the public health check and move the details behind sign-in.

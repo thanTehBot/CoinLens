@@ -11,39 +11,11 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import GoldCoin from "../../components/GoldCoin";
+import PasswordInput from "../../components/PasswordInput";
 import styles from "../../theme/styles";
-import { isValidEmail } from "../../../authLogic";
+import { EMAIL_NOT_CONFIRMED_MESSAGE, isValidEmail } from "../../../authLogic";
 
-function PasswordInput({ label, value, onChangeText, autoComplete }) {
-  const [visible, setVisible] = useState(false);
-
-  return (
-    <View style={styles.passwordField}>
-      <TextInput
-        style={[styles.input, styles.passwordInput]}
-        placeholder={label}
-        accessibilityLabel={label}
-        placeholderTextColor="rgba(255,215,0,0.35)"
-        value={value}
-        onChangeText={onChangeText}
-        secureTextEntry={!visible}
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoComplete={autoComplete}
-      />
-      <TouchableOpacity
-        style={styles.passwordToggle}
-        onPress={() => setVisible(current => !current)}
-        accessibilityRole="button"
-        accessibilityLabel={(visible ? "Hide " : "Show ") + label.toLowerCase()}
-      >
-        <Text style={styles.passwordToggleText}>{visible ? "Hide" : "Show"}</Text>
-      </TouchableOpacity>
-    </View>
-  );
-}
-
-export default function AuthScreen({ onSignIn, onSignUp, onGuest }) {
+export default function AuthScreen({ onSignIn, onSignUp, onResendConfirmation, onForgotPassword, onGuest }) {
   const [tab, setTab] = useState("signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -52,6 +24,8 @@ export default function AuthScreen({ onSignIn, onSignUp, onGuest }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [offerSignUp, setOfferSignUp] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [offerResend, setOfferResend] = useState(false);
 
   function switchToSignUp() {
     setTab("signup");
@@ -60,9 +34,25 @@ export default function AuthScreen({ onSignIn, onSignUp, onGuest }) {
     setOfferSignUp(false);
   }
 
+  async function resendConfirmation() {
+    setError("");
+    setLoading(true);
+    try {
+      await onResendConfirmation(email.trim().toLowerCase());
+      setOfferResend(false);
+      setNotice(`We sent a new link to ${email.trim().toLowerCase()}. Tap it, then sign in here.`);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handleSubmit() {
     setError("");
+    setNotice("");
     setOfferSignUp(false);
+    setOfferResend(false);
     setLoading(true);
     try {
       if (tab === "signup") {
@@ -72,7 +62,13 @@ export default function AuthScreen({ onSignIn, onSignUp, onGuest }) {
         if (password.length < 6) throw new Error("Password must be at least 6 characters.");
         if (!confirmPassword) throw new Error("Please confirm your password.");
         if (password !== confirmPassword) throw new Error("Passwords do not match.");
-        await onSignUp(name.trim(), email.trim().toLowerCase(), password);
+        const { needsConfirmation } = await onSignUp(name.trim(), email.trim().toLowerCase(), password);
+        if (needsConfirmation) {
+          setTab("signin");
+          setPassword("");
+          setConfirmPassword("");
+          setNotice(`Almost done! We sent a link to ${email.trim().toLowerCase()}. Tap it to confirm your email, then sign in here.`);
+        }
       } else {
         if (!email.trim() || !password) throw new Error("Enter your email and password.");
         if (!isValidEmail(email)) throw new Error("Enter a valid email address, like name@example.com.");
@@ -81,6 +77,7 @@ export default function AuthScreen({ onSignIn, onSignUp, onGuest }) {
     } catch (e) {
       setError(e.message);
       if (e.message.includes("Email not found")) setOfferSignUp(true);
+      if (e.message === EMAIL_NOT_CONFIRMED_MESSAGE) setOfferResend(true);
     } finally {
       setLoading(false);
     }
@@ -97,7 +94,7 @@ export default function AuthScreen({ onSignIn, onSignUp, onGuest }) {
 
           <View style={styles.authTabRow}>
             {["signin", "signup"].map(t => (
-              <TouchableOpacity key={t} style={[styles.authTab, tab === t && styles.authTabActive]} onPress={() => { setTab(t); setConfirmPassword(""); setError(""); }}>
+              <TouchableOpacity key={t} style={[styles.authTab, tab === t && styles.authTabActive]} onPress={() => { setTab(t); setConfirmPassword(""); setError(""); setNotice(""); setOfferResend(false); }}>
                 <Text style={[styles.authTabText, tab === t && styles.authTabTextActive]}>{t === "signin" ? "Sign In" : "Sign Up"}</Text>
               </TouchableOpacity>
             ))}
@@ -112,7 +109,18 @@ export default function AuthScreen({ onSignIn, onSignUp, onGuest }) {
             {tab === "signup" && (
               <PasswordInput label="Confirm Password" value={confirmPassword} onChangeText={setConfirmPassword} autoComplete="new-password" />
             )}
+            {tab === "signin" && (
+              <TouchableOpacity style={styles.forgotPasswordBtn} onPress={() => onForgotPassword(email.trim().toLowerCase())}>
+                <Text style={styles.forgotPasswordText}>Forgot password?</Text>
+              </TouchableOpacity>
+            )}
+            {notice ? <Text style={styles.authNotice}>{notice}</Text> : null}
             {error ? <Text style={styles.authError}>{error}</Text> : null}
+            {offerResend ? (
+              <TouchableOpacity style={styles.authRecoverBtn} onPress={resendConfirmation} disabled={loading}>
+                <Text style={styles.authRecoverText}>Send the confirmation link again</Text>
+              </TouchableOpacity>
+            ) : null}
             {offerSignUp ? (
               <TouchableOpacity style={styles.authRecoverBtn} onPress={switchToSignUp}>
                 <Text style={styles.authRecoverText}>No account found — create one with this email?</Text>

@@ -5,10 +5,10 @@ import { isAdminUser, mapSupabaseUser, mergeProfileRole, friendlyAuthError } fro
 import { supabase } from "./api/supabase";
 import { fetchMyScans } from "./api/scans";
 import { fetchMyProfile } from "./api/profile";
-import { deleteAccount as deleteAccountRequest } from "./api/client";
+import { API_BASE_URL, deleteAccount as deleteAccountRequest } from "./api/client";
 import styles from "./theme/styles";
 import AuthScreen from "./screens/auth/AuthScreen";
-import VerifyCodeScreen from "./screens/auth/VerifyCodeScreen";
+import ForgotPasswordScreen from "./screens/auth/ForgotPasswordScreen";
 import HomeScreen from "./screens/home/HomeScreen";
 import ScanScreen from "./screens/scan/ScanScreen";
 import AdminScreen from "./screens/admin/AdminScreen";
@@ -17,13 +17,19 @@ import LeaderboardScreen from "./screens/leaderboard/LeaderboardScreen";
 import AccountScreen from "./screens/account/AccountScreen";
 import BadgesScreen from "./badges/BadgesScreen";
 
+// Where the sign-up confirmation link lands: a page on our server that says
+// the email is confirmed (it must also be listed under Supabase's Redirect
+// URLs). The link can't open the app itself.
+const EMAIL_CONFIRMED_URL = API_BASE_URL ? `${API_BASE_URL}/confirmed` : undefined;
+
 export default function App() {
   const [screen, setScreen] = useState("home");
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [userScans, setUserScans] = useState([]);
   const [isGuest, setIsGuest] = useState(false);
-  const [verifiedUserId, setVerifiedUserId] = useState(null);
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
 
   // The authoritative scan history: read from Supabase under RLS with the
   // user's own session, never from local device storage. Oldest-first, since
@@ -65,10 +71,7 @@ export default function App() {
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!mounted) return;
       setUser(mapSupabaseUser(session?.user));
-      if (!session?.user) {
-        setVerifiedUserId(null);
-        setUserScans([]);
-      }
+      if (!session?.user) setUserScans([]);
     });
 
     return () => {
@@ -77,24 +80,28 @@ export default function App() {
     };
   }, []);
 
-  // A password sign-in only becomes usable once its emailed code is entered;
-  // until then the database and server refuse this session's requests.
+  const userId = user?.id;
   useEffect(() => {
-    if (!verifiedUserId) return;
+    if (!userId) return;
     refreshScans();
-    refreshUserRole(verifiedUserId);
-  }, [verifiedUserId, refreshScans, refreshUserRole]);
+    refreshUserRole(userId);
+  }, [userId, refreshScans, refreshUserRole]);
 
   async function signUp(name, email, password) {
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { display_name: name, name } },
+      options: { data: { display_name: name, name }, emailRedirectTo: EMAIL_CONFIRMED_URL },
     });
     if (error) throw new Error(friendlyAuthError(error));
-    if (!data.session) {
-      throw new Error("Account created. Check your email to confirm it, then sign in.");
-    }
+    // With "Confirm email" on, Supabase returns no session until the link in
+    // the email is tapped.
+    return { needsConfirmation: !data.session };
+  }
+
+  async function resendConfirmation(email) {
+    const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: EMAIL_CONFIRMED_URL } });
+    if (error) throw new Error(friendlyAuthError(error));
   }
 
   async function signIn(email, password) {
@@ -144,10 +151,28 @@ export default function App() {
     return <ScanScreen navigate={(target) => (target === "home" ? exitGuest() : navigate(target))} user={{ name: "Guest" }} isGuest />;
   }
 
-  if (!user) return <AuthScreen onSignIn={signIn} onSignUp={signUp} onGuest={continueAsGuest} />;
+  // Checked before `user`: entering the reset code signs the user in, and
+  // this screen must stay up until the new password is saved.
+  if (resettingPassword) {
+    return (
+      <ForgotPasswordScreen
+        initialEmail={resetEmail}
+        onDone={() => { setResettingPassword(false); setScreen("home"); }}
+        onCancel={() => setResettingPassword(false)}
+      />
+    );
+  }
 
-  if (verifiedUserId !== user.id) {
-    return <VerifyCodeScreen key={user.id} email={user.email} onVerified={() => setVerifiedUserId(user.id)} onCancel={signOut} />;
+  if (!user) {
+    return (
+      <AuthScreen
+        onSignIn={signIn}
+        onSignUp={signUp}
+        onResendConfirmation={resendConfirmation}
+        onForgotPassword={(email) => { setResetEmail(email); setResettingPassword(true); }}
+        onGuest={continueAsGuest}
+      />
+    );
   }
 
   if (screen === "home") return <HomeScreen navigate={navigate} userScans={userScans} />;

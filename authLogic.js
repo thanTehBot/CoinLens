@@ -43,7 +43,15 @@ function isValidEmail(email) {
   return local.length <= 64 && !local.startsWith('.') && !local.endsWith('.') && !local.includes('..');
 }
 
+// Shown when someone signs in before tapping the link in their sign-up
+// email. AuthScreen compares against it to offer "send the link again".
+const EMAIL_NOT_CONFIRMED_MESSAGE = 'Confirm your email first: tap the link we emailed you when you signed up.';
+
 const FRIENDLY_AUTH_ERRORS = [
+  [/email not confirmed/i, EMAIL_NOT_CONFIRMED_MESSAGE],
+  [/token has expired or is invalid|otp.*(expired|invalid)/i, 'That code is wrong or has expired. Request a new one.'],
+  [/new password should be different/i, 'Choose a password different from your old one.'],
+  [/email rate limit exceeded/i, 'Too many emails were sent. Try again in an hour.'],
   [/email address .* is invalid|invalid email|unable to validate email/i, 'Enter a valid email address.'],
   [/already registered/i, 'An account with this email already exists.'],
   [/invalid login credentials/i, 'Incorrect email or password.'],
@@ -56,7 +64,25 @@ function friendlyAuthError(error) {
   return match ? match[1] : message;
 }
 
+// Supabase's default minimum is 6; 72 is bcrypt's limit, past which a
+// password would be silently cut.
+const PASSWORD_MIN_LENGTH = 6;
+const PASSWORD_MAX_LENGTH = 72;
+
+// The message to show for a new password and its confirmation, or '' when
+// they're fine.
+function newPasswordError(password, confirmPassword) {
+  const value = String(password || '');
+  if (value.length < PASSWORD_MIN_LENGTH) return `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`;
+  if (value.length > PASSWORD_MAX_LENGTH) return `Password must be ${PASSWORD_MAX_LENGTH} characters or fewer.`;
+  if (!confirmPassword) return 'Please confirm your new password.';
+  if (value !== confirmPassword) return 'Passwords do not match.';
+  return '';
+}
+
 module.exports = {
+  EMAIL_NOT_CONFIRMED_MESSAGE,
+  newPasswordError,
   isAdminUser,
   mapSupabaseUser,
   mergeProfileRole,

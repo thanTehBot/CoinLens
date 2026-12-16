@@ -13,7 +13,6 @@ SERVER_DIR = os.path.dirname(os.path.dirname(__file__))
 if SERVER_DIR not in sys.path:
     sys.path.insert(0, SERVER_DIR)
 
-os.environ.setdefault("REQUIRE_LOGIN_CODE", "false")
 import app as coinlens_app
 import auth as coinlens_auth
 
@@ -278,6 +277,12 @@ class SubscribeEndpointTests(unittest.TestCase):
 
 
 class PublicPagesTests(unittest.TestCase):
+    def test_email_confirmed_page_is_public_html(self):
+        response = coinlens_app.app.test_client().get("/confirmed")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "text/html")
+        self.assertIn(b"Email confirmed", response.data)
+
     def test_privacy_and_delete_account_pages_are_public(self):
         client = coinlens_app.app.test_client()
         with mock.patch.object(coinlens_app, "SUPPORT_EMAIL", "help@example.com"):

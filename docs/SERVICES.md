@@ -67,10 +67,6 @@ Set these on the service's Environment page. `server/.env.example` is the starti
 | `LOG_LEVEL` | No | Default `INFO` |
 | `PAYWALL_ENABLED` | For store builds | Set `false`: everyone can scan (still capped by `DAILY_SCAN_LIMIT`) and the mock subscribe is turned off. The subscribe button doesn't take payment, so it must not ship. Code default `true` |
 | `TRIAL_DAYS`, `SUBSCRIPTION_DAYS`, `SUBSCRIPTION_PRICE_USD` | No | Trial and paywall settings, used only while `PAYWALL_ENABLED=true`. Defaults 7, 30, 5 |
-| `REQUIRE_LOGIN_CODE` | No | Default `true`: every password sign-in must enter a 6-digit code sent by email. Needs `0004_login_codes.sql`. `false` is only for local development |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | Yes | The account that sends the sign-in codes. Without it nobody can finish signing in |
-| `LOGIN_CODE_TTL_SECONDS`, `LOGIN_CODE_RESEND_SECONDS`, `LOGIN_CODE_MAX_ATTEMPTS` | No | Defaults 120, 30, 5 |
-| `REVIEW_ACCOUNT_EMAIL`, `REVIEW_LOGIN_CODE` | For store review | This one account accepts the fixed 6-digit code instead of an emailed one. Give both to Apple and Google in the review notes |
 | `SUPPORT_EMAIL` | For store builds | Contact address shown on `/privacy` and `/delete-account` |
 | `ADMOB_PUBLISHER_ID` | For ads | `pub-...` from AdMob. Published at `/app-ads.txt`. See `docs/ADS.md` |
 | `SPONSOR_NAME`, `SPONSOR_TEXT`, `SPONSOR_URL`, `SPONSOR_IMAGE_URL`, `SPONSOR_ENDS` | No | A directly sold banner that replaces AdMob while set. See `docs/ADS.md` |
@@ -122,14 +118,15 @@ Figures checked in October 2026. Check the Numista API page before relying on th
 
 ## Sign-up email
 
-Supabase's built-in mailer only delivers to the project's own team members and sends two messages an hour. Real sign-up confirmation needs a mail service connected through SMTP. Brevo's free plan worked in a test on another project. Any SMTP provider works.
+Supabase sends every account email: the sign-up confirmation link and the Forgot password code. The server sends no email. Supabase's built-in mailer only delivers to the project's own team members and sends two messages an hour, so real users need a mail service connected through SMTP. Brevo's free plan worked in a test on another project. Any SMTP provider works.
 
 1. An adult creates the mail account and an email address for the app.
 2. In the mail service, verify the sender address and create an SMTP key.
-3. In Supabase: Authentication, Emails, SMTP Settings. Turn on custom SMTP and enter the host, port, login, SMTP key and sender. For Brevo the host is `smtp-relay.brevo.com` and the port is `587`.
+3. In Supabase: Authentication, Emails, SMTP Settings. Turn on custom SMTP and enter the host, port, login, SMTP key and sender. For Brevo the host is `smtp-relay.brevo.com` and the port is `587`; the login and SMTP key are on Brevo's Settings, SMTP & API page.
 4. Supabase limits a new custom SMTP setup to 30 emails an hour. Raise it under Authentication, Rate Limits if needed.
 5. Set where the confirmation link lands and turn "Confirm email" on (HANDOFF task 6).
-6. Test with an address that has never signed up and is not a project team member.
+6. Authentication, Emails, Templates, **Reset Password**: the app asks for a code, so the email must show one. Replace the template body with something like `<p>Your Obverse password reset code is <strong>{{ .Token }}</strong></p><p>If you didn't ask to reset your password, ignore this email.</p>`. Without `{{ .Token }}` the email only has a link, which the app can't use.
+7. Test with an address that has never signed up and is not a project team member, then test Forgot password with it.
 
 A sender at a free mail address (Gmail, Outlook) works but cannot be authenticated, so more mail lands in spam. Once the project owns a domain: add the domain in the mail service, add the DNS records it shows (DKIM and DMARC), create a sender such as `no-reply@<your domain>`, switch the sender in Supabase, and test again.
 

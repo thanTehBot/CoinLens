@@ -8,7 +8,6 @@ SERVER_DIR = os.path.dirname(os.path.dirname(__file__))
 if SERVER_DIR not in sys.path:
     sys.path.insert(0, SERVER_DIR)
 
-os.environ.setdefault("REQUIRE_LOGIN_CODE", "false")
 import app as coinlens_app
 
 

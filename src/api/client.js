@@ -146,14 +146,6 @@ export async function subscribeNow() {
   return authenticatedRequest("/api/subscribe", { method: "POST" });
 }
 
-export async function sendLoginCode() {
-  return authenticatedRequest("/api/login-code/send", { method: "POST" });
-}
-
-export async function verifyLoginCode(code) {
-  return authenticatedRequest("/api/login-code/verify", { method: "POST", body: { code } });
-}
-
 export async function deleteAccount() {
   return authenticatedRequest("/api/account", { method: "DELETE" });
 }

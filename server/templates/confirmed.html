@@ -1,0 +1,30 @@
+{% extends "_base.html" %}
+{% block title %}Email Confirmed - Obverse{% endblock %}
+{% block content %}
+<div id="confirmed">
+  <h1>Email confirmed</h1>
+  <p class="updated">Your Obverse account is ready.</p>
+  <p>Go back to the Obverse app and sign in with your email and password.</p>
+</div>
+
+<div id="failed" hidden>
+  <h1>This link didn't work</h1>
+  <p class="updated" id="failed-reason">The link has expired or was already used.</p>
+  <p>Open the Obverse app and try to sign in. If your email still isn't confirmed, the app offers to send a new link.</p>
+</div>
+
+<script>
+  // Supabase confirms the address before sending the user here, and reports
+  // a problem (an expired or reused link) in the part of the URL after "#",
+  // which only the browser can see.
+  (function () {
+    var params = new URLSearchParams((window.location.hash || "").replace(/^#/, "") || window.location.search);
+    if (!params.get("error") && !params.get("error_code")) return;
+    document.getElementById("confirmed").hidden = true;
+    document.getElementById("failed").hidden = false;
+    if (params.get("error_code") !== "otp_expired" && params.get("error_description")) {
+      document.getElementById("failed-reason").textContent = params.get("error_description");
+    }
+  })();
+</script>
+{% endblock %}

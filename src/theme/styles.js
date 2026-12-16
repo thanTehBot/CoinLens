@@ -332,9 +332,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 48,
     paddingVertical: 16,
     borderRadius: 32,
+    // Centers the label (or spinner) when the button stretches to full
+    // width, as it does inside the auth forms.
+    alignItems: "center",
+    justifyContent: "center",
     ...GOLD_GLOW,
   },
-  primaryBtnText: { fontSize: 18, fontWeight: "700", color: "#000" },
+  primaryBtnText: { fontSize: 18, fontWeight: "700", color: "#000", textAlign: "center" },
   secondaryBtn: {
     marginTop: 12,
     backgroundColor: "rgba(255,215,0,0.12)",
@@ -394,6 +398,9 @@ const styles = StyleSheet.create({
   authError: { fontSize: 14, color: "#FF4444", textAlign: "center" },
   authRecoverBtn: { backgroundColor: "rgba(255,215,0,0.1)", borderWidth: 1, borderColor: "rgba(255,215,0,0.3)", borderRadius: 10, padding: 12, alignItems: "center" },
   authRecoverText: { fontSize: 13, color: GOLD, fontWeight: "600", textAlign: "center" },
+  forgotPasswordBtn: { alignSelf: "flex-end", paddingVertical: 4 },
+  forgotPasswordText: { fontSize: 13, color: GOLD, fontWeight: "600" },
+  authNotice: { fontSize: 13, color: "#7CD992", textAlign: "center" },
   guestBtn: { marginTop: 16, alignItems: "center", padding: 8 },
   guestBtnText: { fontSize: 14, color: "rgba(255,215,0,0.7)", fontWeight: "600", textDecorationLine: "underline" },
   guestBtnSubtext: { fontSize: 11, color: "rgba(255,215,0,0.35)", textAlign: "center", marginTop: 4, paddingHorizontal: 16 },
@@ -448,7 +455,6 @@ const styles = StyleSheet.create({
   signOutText: { fontSize: 16, fontWeight: "700", color: "rgba(255,215,0,0.6)" },
   codeInput: { fontSize: 30, fontWeight: "800", letterSpacing: 10, textAlign: "center", color: GOLD },
   codeHint: { fontSize: 14, color: "rgba(255,215,0,0.6)", textAlign: "center" },
-  codeHintExpired: { fontSize: 14, color: "#FF4444", textAlign: "center", fontWeight: "600" },
   accountLinkBtn: { alignItems: "center", paddingVertical: 10 },
   accountLinkText: { fontSize: 14, color: "rgba(255,255,255,0.5)", textDecorationLine: "underline" },
   deleteAccountText: { fontSize: 14, fontWeight: "600", color: "#FF4444" },
