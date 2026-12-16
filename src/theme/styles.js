@@ -94,8 +94,12 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
   },
+  uploadPreviewSides: { flexDirection: "row", gap: 12 },
+  uploadPreviewSide: { flex: 1, gap: 8 },
   uploadPreviewFrame: {
-    height: 220,
+    height: 150,
+    alignItems: "center",
+    justifyContent: "center",
     borderRadius: 14,
     borderWidth: 1,
     borderColor: "rgba(255,215,0,0.25)",
@@ -107,6 +111,7 @@ const styles = StyleSheet.create({
     height: "100%",
     resizeMode: "contain",
   },
+  uploadPreviewAdd: { fontSize: 40, color: "rgba(255,215,0,0.6)" },
   uploadPreviewActions: {
     flexDirection: "row",
     gap: 12,

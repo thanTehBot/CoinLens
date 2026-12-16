@@ -41,6 +41,11 @@ import { prepareImageForIdentification } from "../../api/imagePrep";
 // not a deletion, so the feature - and the UI below - can come back later.
 const EBAY_LISTING_ENABLED = false;
 
+// Most coins carry the year on one side and the value on the other, and the
+// server rejects a scan unless it can read both.
+const UPLOAD_SIDES = [["front", "Front"], ["back", "Back"]];
+const NO_UPLOADS = { front: null, back: null };
+
 // The scan-line sweep: a thin bright core line with a soft gradient glow
 // around it, rather than the old stack of flat stepped-opacity rectangles
 // (which rendered as hard-edged bands instead of a smooth blur). The trail
@@ -76,7 +81,7 @@ export default function ScanScreen({ navigate, user, onScanSaved, isGuest }) {
   const [cameraReady, setCameraReady] = useState(false);
   const [flashActive, setFlashActive] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
-  const [selectedUpload, setSelectedUpload] = useState(null);
+  const [uploads, setUploads] = useState(NO_UPLOADS);
   // Which way the scan line is currently sweeping, so its trailing glow can
   // render on the correct side (behind the direction of travel).
   const [sweepingDown, setSweepingDown] = useState(true);
@@ -147,7 +152,7 @@ export default function ScanScreen({ navigate, user, onScanSaved, isGuest }) {
     setEbayListing(null);
     setListingError("");
     setListingLoading(false);
-    setSelectedUpload(null);
+    setUploads(NO_UPLOADS);
     setShowDetails(false);
     setSubscribeError("");
   }
@@ -278,7 +283,7 @@ export default function ScanScreen({ navigate, user, onScanSaved, isGuest }) {
     return () => animation.stop();
   }, [flashActive, flashAnim]);
 
-  async function uploadPhoto() {
+  async function uploadPhoto(side) {
     try {
       const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync(false);
       if (!permissionResult.granted) {
@@ -303,7 +308,7 @@ export default function ScanScreen({ navigate, user, onScanSaved, isGuest }) {
         return;
       }
 
-      setSelectedUpload(photo.assets[0]);
+      setUploads(current => ({ ...current, [side]: photo.assets[0] }));
     } catch (e) {
       // Without this, a thrown permission/picker error silently does
       // nothing - the button looks unresponsive instead of showing a cause.
@@ -313,11 +318,6 @@ export default function ScanScreen({ navigate, user, onScanSaved, isGuest }) {
   }
 
   async function startUploadedPhotoScan() {
-    if (!selectedUpload?.base64) {
-      setErrorDetail(makeErrorDetail(new ScanError("photo", "Choose a photo before starting the scan.")));
-      setPhase("error");
-      return;
-    }
     if (isGuest) {
       promptGuestSignIn();
       return;
@@ -326,10 +326,12 @@ export default function ScanScreen({ navigate, user, onScanSaved, isGuest }) {
     const scanId = beginScanSession();
     try {
       setPhase("loading");
-      setLoadingStep("Identifying the coin...");
-      const uploadImage = await prepareImageForIdentification(selectedUpload);
+      setLoadingStep("Identifying the coin from both sides...");
+      const frontImage = await prepareImageForIdentification(uploads.front);
+      const backImage = await prepareImageForIdentification(uploads.back);
       if (!isCurrentScan(scanIdRef.current, scanId)) return;
-      scanImagesRef.current = recordCapture(scanImagesRef.current, "front", uploadImage);
+      scanImagesRef.current = recordCapture(scanImagesRef.current, "front", frontImage);
+      scanImagesRef.current = recordCapture(scanImagesRef.current, "back", backImage);
       const coinLensResult = await identifyCoin(...buildIdentifyArgs(scanImagesRef.current, "gallery"));
       const legacyResult = toLegacyScanResult(coinLensResult);
       const { coinData } = legacyResult;
@@ -354,6 +356,7 @@ export default function ScanScreen({ navigate, user, onScanSaved, isGuest }) {
   }
 
   if (phase === "choose") {
+    const missingSide = UPLOAD_SIDES.find(([side]) => !uploads[side])?.[0];
     return (
       <SafeAreaView style={styles.safeArea}>
         <Header title="Scan Coin" onBack={() => navigate("home")} />
@@ -363,27 +366,39 @@ export default function ScanScreen({ navigate, user, onScanSaved, isGuest }) {
           <Text style={styles.pageSubtitle}>Choose how you want to add a coin photo.</Text>
 
           <View style={styles.scanChoiceOptions}>
-            <TouchableOpacity style={styles.scanChoiceCard} onPress={uploadPhoto}>
+            <TouchableOpacity style={styles.scanChoiceCard} onPress={() => uploadPhoto(missingSide ?? "front")}>
               <Text style={styles.scanChoiceIcon}>🖼️</Text>
               <View style={styles.cardText}>
-                <Text style={styles.cardLabel}>Upload Photo</Text>
-                <Text style={styles.cardDesc}>Pick an existing coin photo</Text>
+                <Text style={styles.cardLabel}>Upload Photos</Text>
+                <Text style={styles.cardDesc}>Pick a photo of each side</Text>
               </View>
               <Text style={styles.cardArrow}>›</Text>
             </TouchableOpacity>
 
-            {selectedUpload ? (
+            {uploads.front ? (
               <View style={styles.uploadPreviewCard}>
-                <Text style={styles.resultCardTitle}>Selected Photo</Text>
-                <View style={styles.uploadPreviewFrame}>
-                  <Image source={{ uri: selectedUpload.uri }} style={styles.uploadPreviewImage} />
+                <Text style={styles.resultCardTitle}>Selected Photos</Text>
+                <View style={styles.uploadPreviewSides}>
+                  {UPLOAD_SIDES.map(([side, label]) => (
+                    <TouchableOpacity
+                      key={side}
+                      style={styles.uploadPreviewSide}
+                      onPress={() => uploadPhoto(side)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${uploads[side] ? "Change" : "Add"} ${side} photo`}
+                    >
+                      <View style={styles.uploadPreviewFrame}>
+                        {uploads[side]
+                          ? <Image source={{ uri: uploads[side].uri }} style={styles.uploadPreviewImage} />
+                          : <Text style={styles.uploadPreviewAdd}>+</Text>}
+                      </View>
+                      <Text style={styles.secondaryBtnText}>{uploads[side] ? `${label} · Change` : `Add ${label}`}</Text>
+                    </TouchableOpacity>
+                  ))}
                 </View>
                 <View style={styles.uploadPreviewActions}>
-                  <TouchableOpacity style={styles.secondaryBtn} onPress={uploadPhoto}>
-                    <Text style={styles.secondaryBtnText}>Choose Different</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.previewScanBtn} onPress={startUploadedPhotoScan}>
-                    <Text style={styles.previewScanBtnText}>Start Scan</Text>
+                  <TouchableOpacity style={styles.previewScanBtn} onPress={missingSide ? () => uploadPhoto(missingSide) : startUploadedPhotoScan}>
+                    <Text style={styles.previewScanBtnText}>{missingSide ? "Add the Back" : "Start Scan"}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
